@@ -50,7 +50,10 @@ export async function createTestAuth(
   const context = await auth.$context;
   const request = async (path: string, init: RequestInit = {}): Promise<Response> =>
     await auth.handler(new Request(`${BASE_URL}/api/auth${path}`, init));
-  return { auth, api: auth.api, context, database, request };
+  /** Sends a request for an absolute URL through Better Auth's handler, standing in for an HTTP listener. */
+  const fetch = async (url: string | URL, init: RequestInit = {}): Promise<Response> =>
+    await auth.handler(new Request(url, init));
+  return { auth, api: auth.api, context, database, request, fetch, baseURL: BASE_URL };
 }
 
 /** SCIM request headers carrying a bearer token. */

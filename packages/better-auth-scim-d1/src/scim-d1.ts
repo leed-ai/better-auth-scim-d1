@@ -3,6 +3,7 @@ import { APIError } from 'better-auth/api';
 import type { BetterAuthPlugin } from 'better-auth';
 
 import type { SCIMOptions } from './configuration.ts';
+import { createSCIMConnectionMiddleware } from './connection-authentication.ts';
 import { createManagedConnectionReadEndpoints } from './managed-connection-endpoints.ts';
 import { createManagedCredentialEndpoints } from './managed-credential-endpoints.ts';
 import {
@@ -11,7 +12,10 @@ import {
 } from './managed-credentials.ts';
 import { validateSCIMOptions } from './options-validation.ts';
 import type { SCIMD1Store } from './request-plan.ts';
+import { normalizeSCIMRequest, restoreSCIMResponse, scimErrorAfterHook } from './request-normalization.ts';
 import { resolveSCIMD1TableNames } from './tables.ts';
+import { createUserReadEndpoints } from './user-read-endpoints.ts';
+import { createUserWriteEndpoints } from './user-write-endpoints.ts';
 
 /** Options for {@link scimD1}. */
 export type ScimD1Options = SCIMOptions;
@@ -29,9 +33,21 @@ function createPlugin(options: SCIMOptions) {
       throw new APIError('BAD_REQUEST', { message: 'SCIM managed connections are not configured' });
     return managed;
   };
+  const runtime = { options, store };
+  const middleware = createSCIMConnectionMiddleware(options, store);
   return {
     id: SCIM_D1_PLUGIN_ID,
+    async onRequest(request) {
+      if (!new URL(request.url).pathname.includes('/scim/v2/')) return undefined;
+      return await normalizeSCIMRequest(request, options);
+    },
+    async onResponse(response) {
+      return await restoreSCIMResponse(response);
+    },
+    hooks: { after: [scimErrorAfterHook] },
     endpoints: {
+      ...createUserWriteEndpoints(runtime, middleware),
+      ...createUserReadEndpoints(runtime, middleware),
       ...createManagedCredentialEndpoints(store, requireManagedOptions),
       ...createManagedConnectionReadEndpoints(store, () => {
         requireManagedOptions();
@@ -52,3 +68,48 @@ export function scimD1(options: ScimD1Options): SCIMD1Plugin {
   validateSCIMOptions(options);
   return createPlugin(options);
 }
+
+export type {
+  SCIMAuthenticationOptions,
+  SCIMBearerCredentialOptions,
+  SCIMBearerTokenVerification,
+  SCIMBearerTokenVerificationContext,
+  SCIMBearerTokenVerificationInput,
+  SCIMCompatibilityOptions,
+  SCIMConnection,
+  SCIMConnectionOptions,
+  SCIMManagedConnectionOptions,
+  SCIMMicrosoftEntraCompatibilityOptions,
+  SCIMOptions,
+  SCIMPrincipal,
+  SCIMScope,
+} from './configuration.ts';
+export type {
+  SCIMAuthorizationSource,
+  SCIMHookRejection,
+  SCIMHookStatements,
+  SCIMIdentity,
+  SCIMIdentityResolution,
+  SCIMIdentityResolutionContext,
+  SCIMIdentityResolutionInput,
+  SCIMIdentitySource,
+  SCIMIdentityState,
+  SCIMProjectedRoleGrant,
+  SCIMProjectedUserState,
+  SCIMProjection,
+  SCIMReadContext,
+  SCIMReconcileContext,
+  SCIMRoleExistenceInput,
+  SCIMRoleMappingInput,
+  SCIMRoleProjection,
+} from './hook-types.ts';
+export type {
+  SCIMManagedConnection,
+  SCIMManagedConnectionEvent,
+  SCIMManagedConnectionEventType,
+  SCIMManagedConnectionStatus,
+  SCIMManagedCredential,
+  SCIMManagedCredentialStatus,
+} from './managed-connection-store.ts';
+export { SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT } from './managed-connection-store.ts';
+export type { SCIMCanonicalUser } from './user-resource-types.ts';

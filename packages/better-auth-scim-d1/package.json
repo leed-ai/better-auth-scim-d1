@@ -34,6 +34,11 @@
       "types": "./dist/scim-d1.d.ts",
       "default": "./dist/scim-d1.js"
     },
+    "./active-user-link": {
+      "source": "./src/active-user-link.ts",
+      "types": "./dist/active-user-link.d.ts",
+      "default": "./dist/active-user-link.js"
+    },
     "./migration": {
       "source": "./src/migration.ts",
       "types": "./dist/migration.d.ts",

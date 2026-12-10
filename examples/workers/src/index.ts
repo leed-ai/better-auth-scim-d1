@@ -15,7 +15,8 @@ const SCIM_ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
  */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const plugin = scimD1({ database: env.DB });
+    // Until the example serves SCIM, the plugin is built with a verifier that accepts no token.
+    const plugin = scimD1({ database: env.DB, authentication: { verifyBearerToken: () => null } });
     const { pathname } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/health') {
       const row = await env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();

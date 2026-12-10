@@ -11,6 +11,8 @@ export interface SCIMWriteOptions {
   readonly conflictDetail?: string;
   /** How many attempts to make. Defaults to {@link SCIM_WRITE_ATTEMPTS}. */
   readonly attempts?: number;
+  /** The error to throw instead of a SCIM error, for callers outside the SCIM protocol. */
+  readonly conflictError?: (reason: 'stale' | 'unique' | 'reference') => Error;
 }
 
 /**
@@ -37,7 +39,9 @@ export async function runSCIMWrite<Result>(
       if (!(error instanceof SCIMConstraintError)) throw error;
       constraintFailures += 1;
       if (constraintFailures > 1 || attemptNumber === attempts) {
-        if (error.kind === 'unique') {
+        const reason = error.kind === 'unique' ? 'unique' : 'reference';
+        if (options.conflictError) throw options.conflictError(reason);
+        if (reason === 'unique') {
           throw createSCIMError('CONFLICT', {
             detail: 'A concurrent request created a conflicting resource',
             scimType: 'uniqueness',
@@ -49,6 +53,7 @@ export async function runSCIMWrite<Result>(
       }
     }
   }
+  if (options.conflictError) throw options.conflictError('stale');
   throw createSCIMError('CONFLICT', {
     detail: options.conflictDetail ?? 'The SCIM resource changed concurrently; retry the request',
   });

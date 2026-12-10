@@ -38,7 +38,7 @@
     },
     "packages/better-auth-scim-d1": {
       "name": "@leed-ai/better-auth-scim-d1",
-      "version": "0.0.0",
+      "version": "0.0.1",
       "dependencies": {
         "@noble/hashes": "^2.2.0",
         "zod": "^4.6.6",

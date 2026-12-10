@@ -1,6 +1,6 @@
 {
   "name": "@leed-ai/better-auth-scim-d1",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "SCIM 2.0 provisioning for Better Auth on Cloudflare D1: a fork of @better-auth/scim that commits each request in one atomic D1 batch.",
   "keywords": [
     "better-auth",

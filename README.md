@@ -2,7 +2,7 @@
 
 SCIM 2.0 provisioning for [Better Auth](https://www.better-auth.com) on [Cloudflare D1](https://developers.cloudflare.com/d1/). Identity providers such as Okta and Microsoft Entra ID create, update, deactivate and delete users and groups in your application through standard SCIM endpoints, and every change commits atomically in D1.
 
-> **Status: pre-release.** The plugin is feature-complete against the design below and tested on D1, but nothing is published to npm yet and the API may still change before 0.1.0.
+> **Status: pre-release.** The plugin is feature-complete against the design below, tested on D1 and published to npm as `0.0.x`; the API may still change before 0.1.0.
 
 ## Why it exists
 
@@ -15,8 +15,6 @@ D1 has no interactive transactions. It has **atomic batches**: a list of stateme
 - **Concurrency by constraints.** Unique indexes catch parallel requests for the same person, and each batch asserts that the rows it decided from are unchanged. A request that loses a race is decided again from fresh reads, and answers RFC 7644 `uniqueness` (409) when the other request took its user name or external id.
 
 ## Install
-
-Not published yet. Once it is:
 
 ```bash
 npm install @leed-ai/better-auth-scim-d1 better-auth
@@ -191,6 +189,59 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 `database` is read-only: prepare statements, read with `first`/`all`/`raw`, and return the writes. Never run a write from a hook; it would commit outside the request's batch. Statements run after the plugin's own writes, in the order returned. A hook that throws, or a returned statement that fails, rolls the whole request back.
 
 `resolveUser` must never link on an unverified email match. A SCIM User re-created with the external id of a deleted one is relinked to the same Better Auth user without calling `resolveUser`.
+
+Both reconcile states carry what an application needs to create its own rows without reading the Better Auth user, which a create has not committed yet:
+
+- `profile`: `scimUserId`, `connectionId`, `userName`, `email` (the primary email, lowercased), `name` (`givenName`, `familyName`, `formatted`), `displayName`, `externalId` and `active`, taken from the SCIM User as this request wrote it. A SCIM User the request deleted gives its last profile with `active: false`. When the request wrote none of the user's SCIM Users (a Group change, a replay), the profile is that of the SCIM User managing the Better Auth profile, else the first active one, else the first. In `projection.reconcileUser` only SCIM Users of that provisioning domain count. `profile` is absent when there is none.
+- `isNewUser`: whether this request created the Better Auth user.
+
+Every hook context also has `afterCommit(callback)`, for work that is not SQL, such as clearing a cache or sending a notification. Callbacks run in order, only after the request's batch commits; a request that rolls back runs none. A callback that throws is logged through Better Auth's logger, the rest still run, and the SCIM response is unchanged. `resolveUser` gets `afterCommit` too; its callbacks run after the batch that creates or links the User.
+
+### Creating your own rows from a hook
+
+An application with its own user and membership tables keeps them in step from `projection.reconcileUser`. In the same batch as the SCIM change it inserts its user keyed by email, records the membership with the mapped role, suspends the membership while the SCIM User is inactive, and clears a cache once the change has committed:
+
+```ts
+scimD1({
+  database: env.DB,
+  managedConnections: { credentialHashSecret: env.SCIM_CREDENTIAL_HASH_SECRET },
+  projection: {
+    roles: {
+      map: ({ source }) => [source.displayName === 'Admins' ? 'admin' : 'member'],
+      exists: ({ role }) => role === 'admin' || role === 'member',
+    },
+    reconcileUser(state, { database, now, afterCommit }) {
+      // No SCIM User of this tenant is left, and the request deleted none: nothing to key on.
+      if (!state.profile) return [];
+      const { email, displayName } = state.profile;
+      const role = state.grants.some((grant) => grant.role === 'admin') ? 'admin' : 'member';
+      // Runs only once the batch below has committed; a failure is logged, never returned.
+      afterCommit(async () => {
+        await env.MEMBERS_CACHE.delete(`${state.provisioningDomainId}:${email}`);
+      });
+      return [
+        // The profile comes from the request, so this works on the create that makes the user.
+        database
+          .prepare(
+            `INSERT INTO app_user (email, display_name, created_at) VALUES (?, ?, ?)
+             ON CONFLICT (email) DO UPDATE SET display_name = excluded.display_name`,
+          )
+          .bind(email, displayName, now.toISOString()),
+        // Inactive (deactivated, or deleted in this request) suspends; grants are empty then.
+        database
+          .prepare(
+            `INSERT INTO app_membership (tenant_id, email, role, suspended, updated_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (tenant_id, email)
+             DO UPDATE SET role = excluded.role, suspended = excluded.suspended, updated_at = excluded.updated_at`,
+          )
+          .bind(state.provisioningDomainId, email, role, state.active ? 0 : 1, now.toISOString()),
+      ];
+    },
+  },
+});
+```
+
+`test/readme-hook-example.test.ts` runs this hook through a create, a promotion to Admins and a deactivation.
 
 ## Large Group changes
 

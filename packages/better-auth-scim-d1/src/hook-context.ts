@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
-import type { SCIMHookStatements, SCIMReadContext, SCIMReconcileContext } from './hook-types.ts';
+import type {
+  SCIMHookStatements,
+  SCIMIdentityResolutionContext,
+  SCIMReadContext,
+  SCIMReconcileContext,
+} from './hook-types.ts';
 import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
 import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
 
@@ -11,7 +16,30 @@ export function createSCIMReadContext(store: SCIMD1Store): SCIMReadContext {
 
 /** The context reconcile hooks receive. */
 export function createSCIMReconcileContext(plan: RequestPlan): SCIMReconcileContext {
-  return { ...createSCIMReadContext(plan.store), now: plan.now };
+  return {
+    ...createSCIMReadContext(plan.store),
+    now: plan.now,
+    afterCommit: (callback) => {
+      plan.afterCommit(callback);
+    },
+  };
+}
+
+/**
+ * The context `identity.resolveUser` receives. It runs before the request's plan exists, so its
+ * after-commit callbacks are collected and handed to the plan with {@link RequestPlan.afterCommit}
+ * once the request decides to write.
+ */
+export function createSCIMIdentityResolutionContext(
+  store: SCIMD1Store,
+  afterCommit: (() => Promise<void> | void)[],
+): SCIMIdentityResolutionContext {
+  return {
+    ...createSCIMReadContext(store),
+    afterCommit: (callback) => {
+      afterCommit.push(callback);
+    },
+  };
 }
 
 function isStatement(value: unknown): value is D1PreparedStatement {

@@ -188,7 +188,12 @@ describe('SCIM connection decommissioning and projection', () => {
       reconciledUsers: 1,
       batches: 1,
     });
-    expect(identities.at(-1)).toEqual({ userId: linked.userId, active: false, sources: [] });
+    expect(identities.at(-1)).toEqual({
+      userId: linked.userId,
+      active: false,
+      isNewUser: false,
+      sources: [],
+    });
     expect(await persisted.sessions()).toEqual([]);
     expect(await persisted.scimGrants()).toEqual([]);
     expect((await persisted.scimSubjects())[0]?.['profileSourceId']).toBeNull();

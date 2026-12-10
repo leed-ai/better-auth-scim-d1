@@ -105,6 +105,7 @@ export type {
   SCIMScope,
 } from './configuration.ts';
 export type {
+  SCIMAfterCommit,
   SCIMAuthorizationSource,
   SCIMHookRejection,
   SCIMHookStatements,
@@ -118,10 +119,12 @@ export type {
   SCIMProjectedUserState,
   SCIMProjection,
   SCIMReadContext,
+  SCIMReconciledProfile,
   SCIMReconcileContext,
   SCIMRoleExistenceInput,
   SCIMRoleMappingInput,
   SCIMRoleProjection,
+  SCIMUserProfile,
 } from './hook-types.ts';
 export type {
   SCIMManagedConnection,

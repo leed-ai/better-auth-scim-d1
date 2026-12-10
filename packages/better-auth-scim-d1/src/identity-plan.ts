@@ -5,6 +5,7 @@ import type { AuthContext } from 'better-auth';
 import { planBetterAuthSessionDeletion } from './better-auth-tables.ts';
 import type { SCIMOptions } from './configuration.ts';
 import { createSCIMReconcileContext, planHookStatements } from './hook-context.ts';
+import { selectReconciledProfile } from './hook-profile.ts';
 import type { SCIMIdentityState } from './hook-types.ts';
 import type { IdentityGraph } from './identity-graph.ts';
 import { planProjectionReconciliation } from './projection-plan.ts';
@@ -33,6 +34,7 @@ export async function planIdentityReconciliation(
   const state: SCIMIdentityState = {
     userId,
     active,
+    ...selectReconciledProfile(graph, userId, sources),
     ...(subject.profileSourceId ? { profileSourceId: subject.profileSourceId } : {}),
     sources: sources.map((source) => ({
       id: source.id,

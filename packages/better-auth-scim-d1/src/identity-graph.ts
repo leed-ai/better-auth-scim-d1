@@ -54,6 +54,9 @@ export class IdentityGraph {
   readonly grants: SCIMProjectionGrant[] = [];
   readonly #memberships = new Set<string>();
   readonly #loadedUserIds: ReadonlySet<string>;
+  /** SCIM Users the request created, changed or deleted, as it left them, and whether it deleted them. */
+  readonly #written = new Map<string, { readonly user: SCIMUser; readonly deleted: boolean }>();
+  readonly #newUserIds = new Set<string>();
 
   private constructor(userIds: Iterable<string>) {
     this.#loadedUserIds = new Set(userIds);
@@ -164,10 +167,30 @@ export class IdentityGraph {
   /** Records a SCIM User the request creates or changes. */
   putSCIMUser(user: SCIMUser): void {
     this.scimUsers.set(user.id, user);
+    this.#written.set(user.id, { user, deleted: false });
+  }
+
+  /** Records that the request creates this Better Auth user. */
+  markNewUser(userId: string): void {
+    this.#newUserIds.add(userId);
+  }
+
+  /** Whether the request creates this Better Auth user. */
+  isNewUser(userId: string): boolean {
+    return this.#newUserIds.has(userId);
+  }
+
+  /** The SCIM Users of a Better Auth user that the request created, changed or deleted, sorted by id. */
+  writtenSources(userId: string): { readonly user: SCIMUser; readonly deleted: boolean }[] {
+    return [...this.#written.values()]
+      .filter((entry) => entry.user.userId === userId)
+      .toSorted((left, right) => left.user.id.localeCompare(right.user.id));
   }
 
   /** Records a SCIM User the request deletes, with its memberships. */
   removeSCIMUser(scimUserId: string): void {
+    const removed = this.scimUsers.get(scimUserId);
+    if (removed) this.#written.set(scimUserId, { user: removed, deleted: true });
     this.scimUsers.delete(scimUserId);
     for (const key of this.#memberships) {
       if (key.endsWith(`\u0000${scimUserId}`)) this.#memberships.delete(key);

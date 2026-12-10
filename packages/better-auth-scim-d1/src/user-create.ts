@@ -66,7 +66,7 @@ export async function createSCIMUserResource(
     }
     const keys = { userNameKey: state.userName.toLowerCase(), externalId: state.externalId };
     await assertSCIMUserKeysAvailable(store, connection, keys);
-    const { resolution, tombstone } = await resolveSCIMIdentity(context, {
+    const { resolution, tombstone, afterCommit } = await resolveSCIMIdentity(context, {
       connectionId: connection.id,
       provisioningDomainId: connection.provisioningDomainId,
       resource,
@@ -88,10 +88,12 @@ export async function createSCIMUserResource(
     }
     const graph = await IdentityGraph.load(store, linked ? [linked.id] : []);
     const plan = new RequestPlan(store);
+    for (const callback of afterCommit) plan.afterCommit(callback);
     planActiveConnectionFence(plan, connection);
     const user =
       linked ??
       (await planBetterAuthUserInsert(plan, auth, { email: state.primaryEmail, name: state.displayName }));
+    if (!linked) graph.markNewUser(user.id);
     const subject = planSubjectLock(plan, graph, user.id);
     const scimUser = applySCIMUserState(state, plan.now, { connection, userId: user.id });
     planSCIMUserInsert(plan, scimUser);

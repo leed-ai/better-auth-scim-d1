@@ -48,13 +48,43 @@ export interface SCIMReadContext {
   readonly database: Pick<D1Database, 'prepare'>;
 }
 
-/** Read context for resolving an incoming SCIM User before its batch. */
-export type SCIMIdentityResolutionContext = SCIMReadContext;
+/**
+ * Registers work that is not SQL (clearing a cache, sending a notification) to run once the
+ * request's batch has committed. It never runs when the batch rolls back. Callbacks run in order;
+ * one that fails is logged through Better Auth's logger and never changes the SCIM response.
+ */
+export type SCIMAfterCommit = (callback: () => Promise<void> | void) => void;
 
-/** Context for reconcile hooks: reads, and the instant the request writes at. */
+/** Read context for resolving an incoming SCIM User before its batch. */
+export interface SCIMIdentityResolutionContext extends SCIMReadContext {
+  /** Runs `callback` after the batch that creates or links this User commits. */
+  readonly afterCommit: SCIMAfterCommit;
+}
+
+/** Context for reconcile hooks: reads, the instant the request writes at, and after-commit work. */
 export interface SCIMReconcileContext extends SCIMReadContext {
   /** The request's timestamp; use it for rows the hook writes so they match the SCIM change. */
   readonly now: Date;
+  /** Runs `callback` after the batch these statements join commits. */
+  readonly afterCommit: SCIMAfterCommit;
+}
+
+/**
+ * The profile of one SCIM User, as the request calling the hook leaves it: the values it wrote, not
+ * a re-read of the Better Auth user, which a create has not committed yet.
+ */
+export interface SCIMUserProfile {
+  /** The SCIM User resource id the profile comes from. */
+  readonly scimUserId: string;
+  readonly connectionId: string;
+  readonly userName: string;
+  /** The primary email, lowercased. */
+  readonly email: string;
+  readonly name: { readonly givenName?: string; readonly familyName?: string; readonly formatted: string };
+  readonly displayName: string;
+  readonly externalId?: string;
+  /** Whether this SCIM User is active. A SCIM User this request deleted reports `false`. */
+  readonly active: boolean;
 }
 
 /**
@@ -63,8 +93,21 @@ export interface SCIMReconcileContext extends SCIMReadContext {
  */
 export type SCIMHookStatements = readonly D1PreparedStatement[] | void | undefined;
 
+/**
+ * The profile fields both reconcile states carry. `profile` comes from, in order of preference: the
+ * SCIM User this request created, changed or deleted; the SCIM User that manages the Better Auth
+ * user's profile; the first active SCIM User; the first SCIM User, each among the state's SCIM Users
+ * (for a projection, those of its provisioning domain). It is absent when the state has no SCIM User
+ * and the request deleted none.
+ */
+export interface SCIMReconciledProfile {
+  readonly profile?: SCIMUserProfile;
+  /** Whether this request created the Better Auth user. */
+  readonly isNewUser: boolean;
+}
+
 /** Complete global lifecycle state for one linked Better Auth user. */
-export interface SCIMIdentityState {
+export interface SCIMIdentityState extends SCIMReconciledProfile {
   readonly userId: string;
   readonly active: boolean;
   readonly profileSourceId?: string;
@@ -107,7 +150,7 @@ export interface SCIMProjectedRoleGrant {
 }
 
 /** The complete desired projection state for one Better Auth user. */
-export interface SCIMProjectedUserState {
+export interface SCIMProjectedUserState extends SCIMReconciledProfile {
   provisioningDomainId: string;
   userId: string;
   active: boolean;

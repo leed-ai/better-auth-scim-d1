@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/identity.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
-import { createSCIMReadContext } from './hook-context.ts';
+import { createSCIMIdentityResolutionContext } from './hook-context.ts';
 import type { SCIMIdentityResolution, SCIMIdentityResolutionInput } from './hook-types.ts';
 import type { RequestPlan } from './request-plan.ts';
 import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
@@ -26,7 +26,12 @@ interface TombstoneRow {
 export async function resolveSCIMIdentity(
   context: SCIMRequestContext,
   input: SCIMIdentityResolutionInput,
-): Promise<{ resolution: SCIMAcceptedResolution; tombstone: boolean }> {
+): Promise<{
+  resolution: SCIMAcceptedResolution;
+  tombstone: boolean;
+  /** Callbacks `resolveUser` registered, for the plan to run after it commits. */
+  afterCommit: readonly (() => Promise<void> | void)[];
+}> {
   const externalId = input.resource.externalId;
   if (externalId) {
     const tombstone = await context.store.database
@@ -44,13 +49,15 @@ export async function resolveSCIMIdentity(
       return {
         resolution: { action: 'link', userId: tombstone.user_id, profile: tombstone.profile },
         tombstone: true,
+        afterCommit: [],
       };
     }
   }
   const identity = context.options.identity;
+  const afterCommit: (() => Promise<void> | void)[] = [];
   const resolution: SCIMIdentityResolution = (identity?.resolveUser
     ? await runSCIMApplicationCallback(
-        () => identity.resolveUser?.(input, createSCIMReadContext(context.store)),
+        () => identity.resolveUser?.(input, createSCIMIdentityResolutionContext(context.store, afterCommit)),
         'SCIM identity resolution failed',
       )
     : undefined) ?? { action: 'create' };
@@ -60,7 +67,7 @@ export async function resolveSCIMIdentity(
       ...(resolution.scimType ? { scimType: resolution.scimType } : {}),
     });
   }
-  return { resolution, tombstone: false };
+  return { resolution, tombstone: false, afterCommit };
 }
 
 /** Records the removal of the tombstone a relinked externalId consumed. */

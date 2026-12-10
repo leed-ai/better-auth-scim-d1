@@ -2,7 +2,7 @@
 
 SCIM 2.0 provisioning for Better Auth on Cloudflare D1: a fork of `@better-auth/scim` that commits each SCIM request in one atomic D1 batch instead of an interactive transaction.
 
-> **Status: pre-release.** Not published to npm yet; the API may change before 0.1.0.
+> **Status: pre-release.** Published as `0.0.x`; the API may change before 0.1.0.
 
 ```ts
 import { betterAuth } from 'better-auth';

@@ -3,6 +3,7 @@
 import type { SCIMOptions } from './configuration.ts';
 import { prepareChunked } from './d1-limits.ts';
 import { createSCIMReadContext, createSCIMReconcileContext, planHookStatements } from './hook-context.ts';
+import { selectReconciledProfile } from './hook-profile.ts';
 import type { SCIMAuthorizationSource, SCIMIdentitySource, SCIMProjectedRoleGrant } from './hook-types.ts';
 import type { IdentityGraph, SCIMProjectionGrant } from './identity-graph.ts';
 import type { RequestPlan } from './request-plan.ts';
@@ -177,6 +178,7 @@ export async function planProjectionReconciliation(
     provisioningDomainId: input.provisioningDomainId,
     userId: input.userId,
     active: activeSources.length > 0,
+    ...selectReconciledProfile(graph, input.userId, sources, input.provisioningDomainId),
     sources: sources.map((source) => ({
       id: source.id,
       connectionId: source.connectionId,

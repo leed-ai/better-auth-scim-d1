@@ -6,6 +6,7 @@ import * as z from 'zod';
 
 import { decommissionSCIMConnection } from './connection-decommission.ts';
 import { findSCIMDomainPage, planDomainPageReconciliation } from './domain-reconciliation.ts';
+import { processPendingProjectionPage } from './pending-projection.ts';
 import { RequestPlan } from './request-plan.ts';
 import type { SCIMRuntime } from './scim-runtime.ts';
 import { runSCIMWrite } from './write-attempts.ts';
@@ -18,7 +19,12 @@ const reconcileProjectionBodySchema = z.object({
   provisioningDomainId: z.string().trim().min(1).max(255),
 });
 
-/** The trusted, server-only endpoints that retire a connection and replay a domain's projection. */
+const processPendingProjectionBodySchema = reconcileProjectionBodySchema;
+
+/**
+ * The trusted, server-only endpoints that retire a connection, replay a domain's projection, and
+ * process a domain's pending projection work.
+ */
 export function createReconciliationEndpoints(runtime: SCIMRuntime) {
   return {
     decommissionSCIMConnection: createAuthEndpoint.serverOnly(
@@ -62,6 +68,13 @@ export function createReconciliationEndpoints(runtime: SCIMRuntime) {
         }
         return ctx.json({ provisioningDomainId, reconciledUsers, batches });
       },
+    ),
+    processPendingSCIMProjection: createAuthEndpoint.serverOnly(
+      { method: 'POST', body: processPendingProjectionBodySchema },
+      async (ctx) =>
+        ctx.json(
+          await processPendingProjectionPage(runtime, ctx.context.logger, ctx.body.provisioningDomainId),
+        ),
     ),
   };
 }

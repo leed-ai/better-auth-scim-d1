@@ -57,7 +57,16 @@ export async function createGroupFixture(
       body: { schemas: [GROUP_PATCH_SCHEMA], Operations: [{ op: 'replace', path: 'active', value: active }] },
       headers,
     });
-  return { ...instance, headers, createUser, createGroup, patchMembers, setActive };
+  /** Processes the connection's pending projection work, page by page, until none is left; returns the pages' sizes. */
+  const processPendingProjection = async (provisioningDomainId = GROUP_CONNECTION_ID) => {
+    const pages: number[] = [];
+    for (;;) {
+      const result = await api.processPendingSCIMProjection({ body: { provisioningDomainId } });
+      if (result.processedUsers > 0) pages.push(result.processedUsers);
+      if (!result.hasMore) return pages;
+    }
+  };
+  return { ...instance, headers, createUser, createGroup, patchMembers, setActive, processPendingProjection };
 }
 
 export type GroupFixture = Awaited<ReturnType<typeof createGroupFixture>>;

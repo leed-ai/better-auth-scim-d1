@@ -19,15 +19,15 @@ betterAuth({
 });
 ```
 
-Apply [`migrations/0001_scim_d1.sql`](migrations/0001_scim_d1.sql) after Better Auth's tables, or generate it for custom table names with `generateSCIMD1Migration` from `@leed-ai/better-auth-scim-d1/migration`.
+Apply the files in [`migrations/`](migrations) in order after Better Auth's tables (`0001_scim_d1.sql`, then `0002_scim_d1_projection_pending.sql`), or generate them for custom table names with `generateSCIMD1Migrations` from `@leed-ai/better-auth-scim-d1/migration`.
 
-| Entry point                                                | Exports                                                        |
-| ---------------------------------------------------------- | -------------------------------------------------------------- |
-| `@leed-ai/better-auth-scim-d1`                             | `scimD1`, the option, hook and managed connection types        |
-| `@leed-ai/better-auth-scim-d1/migration`                   | `generateSCIMD1Migration`, `generateSCIMD1MigrationStatements` |
-| `@leed-ai/better-auth-scim-d1/tables`                      | `DEFAULT_SCIM_D1_TABLE_NAMES`, `SCIMD1TableNames`              |
-| `@leed-ai/better-auth-scim-d1/active-user-link`            | `acquireActiveSCIMUserLink`, `isSCIMActiveUserLinkConflict`    |
-| `@leed-ai/better-auth-scim-d1/migrations/0001_scim_d1.sql` | the schema                                                     |
+| Entry point                                     | Exports                                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `@leed-ai/better-auth-scim-d1`                  | `scimD1`, the option, hook and managed connection types                                    |
+| `@leed-ai/better-auth-scim-d1/migration`        | `generateSCIMD1Migrations`, `generateSCIMD1Migration`, `generateSCIMD1MigrationStatements` |
+| `@leed-ai/better-auth-scim-d1/tables`           | `DEFAULT_SCIM_D1_TABLE_NAMES`, `SCIMD1TableNames`                                          |
+| `@leed-ai/better-auth-scim-d1/active-user-link` | `acquireActiveSCIMUserLink`, `isSCIMActiveUserLinkConflict`                                |
+| `@leed-ai/better-auth-scim-d1/migrations/*.sql` | the schema, one file per change                                                            |
 
 `better-auth` (`^1.7.30`) is a peer dependency. The [repository README](https://github.com/leed-ai/better-auth-scim-d1#readme) has the full example (Workers, D1, a managed connection, token rotation, a projection hook), the hook contracts and the differences from upstream; [NOTICE](NOTICE) carries the upstream copyright notice.
 

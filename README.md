@@ -30,21 +30,23 @@ The complete, tested version of this example is [`examples/workers`](examples/wo
 
 ### 1. Create the tables
 
-Apply Better Auth's tables first, then the plugin's. The plugin ships its schema as [`migrations/0001_scim_d1.sql`](packages/better-auth-scim-d1/migrations/0001_scim_d1.sql); copy it into your Worker's `migrations` directory after Better Auth's and run:
+Apply Better Auth's tables first, then the plugin's. The plugin ships its schema as numbered migration files, one per schema change: [`migrations/0001_scim_d1.sql`](packages/better-auth-scim-d1/migrations/0001_scim_d1.sql) and [`migrations/0002_scim_d1_projection_pending.sql`](packages/better-auth-scim-d1/migrations/0002_scim_d1_projection_pending.sql). Copy them into your Worker's `migrations` directory after Better Auth's, and copy each new file a release adds, then run:
 
 ```bash
 wrangler d1 migrations apply DB --local   # and --remote when you deploy
 ```
 
-If you rename the plugin's tables, or Better Auth's user table is not `user`, generate the file instead:
+If you rename the plugin's tables, or Better Auth's user table is not `user`, generate the files instead:
 
 ```ts
-import { generateSCIMD1Migration } from '@leed-ai/better-auth-scim-d1/migration';
+import { generateSCIMD1Migrations } from '@leed-ai/better-auth-scim-d1/migration';
 
-const sql = generateSCIMD1Migration({
+for (const { name, sql } of generateSCIMD1Migrations({
   tables: { user: 'directory_user' },
   betterAuthUser: { table: 'account_holder' },
-});
+})) {
+  // write `sql` to migrations/<your next number>_<name>.sql, for each file you have not applied yet
+}
 ```
 
 and pass the same `tables` to the plugin.
@@ -156,7 +158,7 @@ await auth.api.revokeSCIMManagedCredential({
 });
 ```
 
-`listSCIMManagedConnections`, `getSCIMManagedConnection`, `listSCIMManagedConnectionEvents` (the audit trail) and `decommissionSCIMManagedConnection` complete the set.
+`listSCIMManagedConnections`, `getSCIMManagedConnection`, `listSCIMManagedConnectionEvents` (the audit trail) and `decommissionSCIMManagedConnection` complete the set. `reconcileSCIMProjection` replays a provisioning domain's whole projection, and `processPendingSCIMProjection` processes its pending projection work (see [Large Group changes](#large-group-changes)); both are server-only too.
 
 ### 4. Point the identity provider at it
 
@@ -179,16 +181,47 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 
 ## Hooks
 
-| Hook                                                        | When                                                                       | Returns                                                                                                                                      |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identity.resolveUser(input, { database })`                 | Before a new SCIM User is created                                          | `{ action: 'create' }`, `{ action: 'link', userId, profile: 'manage' \| 'preserve' }`, or `{ action: 'reject', detail, status?, scimType? }` |
-| `identity.reconcileUser(state, { database, now })`          | After any change to the user's SCIM Users                                  | Statements for the batch                                                                                                                     |
-| `projection.roles.map(input, { database })` / `exists(...)` | For each Group membership of an active SCIM User                           | Role names / whether a role exists                                                                                                           |
-| `projection.reconcileUser(state, { database, now })`        | After any change to the user's SCIM Users or Group memberships in a tenant | Statements for the batch                                                                                                                     |
+| Hook                                                        | When                                                                                                                                                                                | Returns                                                                                                                                      |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity.resolveUser(input, { database })`                 | Before a new SCIM User is created                                                                                                                                                   | `{ action: 'create' }`, `{ action: 'link', userId, profile: 'manage' \| 'preserve' }`, or `{ action: 'reject', detail, status?, scimType? }` |
+| `identity.reconcileUser(state, { database, now })`          | After any change to the user's SCIM Users                                                                                                                                           | Statements for the batch                                                                                                                     |
+| `projection.roles.map(input, { database })` / `exists(...)` | For each Group membership of an active SCIM User                                                                                                                                    | Role names / whether a role exists                                                                                                           |
+| `projection.reconcileUser(state, { database, now })`        | After any change to the user's SCIM Users or Group memberships in a tenant; for users past `maxInlineProjectionUsers` in a large Group change, when their pending work is processed | Statements for the batch                                                                                                                     |
 
 `database` is read-only: prepare statements, read with `first`/`all`/`raw`, and return the writes. Never run a write from a hook; it would commit outside the request's batch. Statements run after the plugin's own writes, in the order returned. A hook that throws, or a returned statement that fails, rolls the whole request back.
 
 `resolveUser` must never link on an unverified email match. A SCIM User re-created with the external id of a deleted one is relinked to the same Better Auth user without calling `resolveUser`.
+
+## Large Group changes
+
+A change to a Group can affect up to 1,000 members, or every member when its `displayName` or `externalId` changes the roles it maps to. Projecting all of them in the request's batch would make that batch large, and on D1 a large batch holds the database's single writer, so other writes to the same database (other tenants', if they share it) wait behind it.
+
+So a request reprojects at most `maxInlineProjectionUsers` Better Auth users (default 50, in user id order) in its own batch. The rest are written to the `scim_projection_pending` table in the **same** batch, so the work is recorded the moment the SCIM change commits and is never lost if the Worker stops after that. The identity provider gets its normal response. Until a pending user is processed, its grants and the rows your projection hook keeps still describe its previous Group memberships.
+
+Pending work is processed one page (`maxInlineProjectionUsers` users) per batch, in one of two ways:
+
+- **You schedule it.** Pass `scheduleProjection`. It is called after the request commits, whenever pending work exists for a provisioning domain. Drive the server-only `processPendingSCIMProjection` from your own background mechanism until it reports `hasMore: false`:
+
+  ```ts
+  scimD1({
+    database: env.DB,
+    projection,
+    // Called after commit; a failure is logged and the work stays recorded.
+    scheduleProjection: async ({ provisioningDomainId }) => {
+      await env.PROJECTION_QUEUE.send({ provisioningDomainId });
+    },
+  });
+
+  // In the consumer (a Queue handler, a Workflow step, a scheduled job):
+  let result;
+  do {
+    result = await auth.api.processPendingSCIMProjection({ body: { provisioningDomainId } });
+  } while (result.hasMore); // { provisioningDomainId, processedUsers, hasMore }
+  ```
+
+- **Later SCIM requests process it.** Without `scheduleProjection`, every authenticated SCIM request for the provisioning domain first processes one page of its pending work, if there is any. Identity providers send requests regularly (Entra ID about every 40 minutes, Okta whenever an assignment or profile changes), so the projection converges without anything else running, at the cost of one extra batch on the requests that find work waiting. A failure there is logged and never fails the request.
+
+`processPendingSCIMProjection` is idempotent and safe to call concurrently: each call claims a page under a five-minute lease (as decommissioning does), so concurrent calls work on different users. Each page is recomputed from fresh reads, and a change committed after those reads makes the page's batch decide again. A page whose batch fails is released for the next call. Projection hooks may be called more than once for the same state, as they already may be, so they must stay idempotent.
 
 ## Differences from `@better-auth/scim`
 
@@ -203,7 +236,7 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 
 - 100 resources per page, 1,000 direct members per Group, 10 expressions per filter.
 - Every statement the plugin builds stays within D1's per-statement limits: at most 100 bound parameters and 100 KB. A statement that acts on a list of rows (Group members, role grants, subject revisions, reads by id) binds the list as one JSON array read with `json_each`, so its parameter count does not grow with the list, and splits a list longer than 64 KB of JSON across several statements in the same batch. The test suite fails any statement over either limit, since the SQLite in local `workerd` enforces neither.
-- A Group change that affects many users sends their projection statements in one batch; keep hook statements set-based. Connection decommissioning and `reconcileSCIMProjection` work in pages of 50 users, one batch per page.
+- A Group change reprojects at most `maxInlineProjectionUsers` users (50 by default) in its own batch and leaves the rest pending (see [Large Group changes](#large-group-changes)). Connection decommissioning, `reconcileSCIMProjection` and `processPendingSCIMProjection` work in pages, one batch per page.
 
 ## Packages
 

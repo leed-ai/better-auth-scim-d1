@@ -106,6 +106,9 @@ describe('SCIM Group writes and role mapping past the default findMany limit', (
     const { group } = await createGroupGrownPast100(fixture, ADMIN_GROUP);
     expect((await grantTotals('admin')).users).toBe(150);
     await fixture.api.deleteSCIMGroup({ params: { groupId: group.id }, headers: fixture.headers });
+    // The delete reprojects the first 50 members in its own batch and leaves the rest pending.
+    expect((await grantTotals('admin')).users).toBe(100);
+    expect(await fixture.processPendingProjection()).toEqual([50, 50]);
     expect((await grantTotals('admin')).users).toBe(0);
   });
 

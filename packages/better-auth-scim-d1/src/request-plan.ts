@@ -2,6 +2,11 @@
 import { REQUEST_GUARD_CONSTRAINT_SUFFIX } from './migration.ts';
 import { quoteIdentifier, type SCIMD1TableNames } from './tables.ts';
 
+/** Where the plugin reports failures that cannot change a response, such as Better Auth's `logger`. */
+export interface SCIMLogger {
+  error(message: string, ...args: unknown[]): void;
+}
+
 /** The D1 database and the table names one plugin instance uses. */
 export interface SCIMD1Store {
   readonly database: D1Database;
@@ -72,7 +77,7 @@ export class RequestPlan {
   readonly now: Date;
   readonly #requestId = crypto.randomUUID();
   readonly #statements: D1PreparedStatement[] = [];
-  readonly #afterCommit: (() => Promise<void>)[] = [];
+  readonly #afterCommit: (() => Promise<void> | void)[] = [];
   #guards = 0;
   #committed = false;
 
@@ -121,15 +126,23 @@ export class RequestPlan {
 
   /**
    * Registers work that runs only once the batch has committed, such as clearing a cache that mirrors
-   * rows the batch changed. It runs in order after the batch; a failure there leaves the batch committed.
+   * rows the batch changed. Callbacks run in order after the batch; one that fails is logged and the
+   * rest still run, and the batch stays committed.
    */
-  afterCommit(callback: () => Promise<void>): void {
+  afterCommit(callback: () => Promise<void> | void): void {
     this.#afterCommit.push(callback);
   }
 
-  /** Runs the callbacks registered with {@link afterCommit}. */
-  async runAfterCommit(): Promise<void> {
-    for (const callback of this.#afterCommit) await callback();
+  /** Runs the callbacks registered with {@link afterCommit}, logging each failure to `logger`. */
+  async runAfterCommit(logger: SCIMLogger): Promise<void> {
+    if (!this.#committed) throw new Error('A request plan runs its after-commit work only once committed.');
+    for (const callback of this.#afterCommit) {
+      try {
+        await callback();
+      } catch (error) {
+        logger.error('SCIM after-commit callback failed', error);
+      }
+    }
   }
 
   /** Sends every recorded statement as one batch. Throws {@link SCIMStaleReadError} or {@link SCIMConstraintError} when it rolls back. */

@@ -2,7 +2,12 @@
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import shipped from '../migrations/0001_scim_d1.sql?raw';
-import { generateSCIMD1Migration, generateSCIMD1MigrationStatements } from '../src/migration.ts';
+import shippedPending from '../migrations/0002_scim_d1_projection_pending.sql?raw';
+import {
+  generateSCIMD1Migration,
+  generateSCIMD1Migrations,
+  generateSCIMD1MigrationStatements,
+} from '../src/migration.ts';
 import { DEFAULT_SCIM_D1_TABLE_NAMES, resolveSCIMD1TableNames } from '../src/tables.ts';
 import { emptyDatabase, migrateDatabase, testDatabase } from './support/database.ts';
 
@@ -41,8 +46,22 @@ async function uniqueIndexColumns(database: D1Database, table: string): Promise<
 describe('the shipped migration', () => {
   beforeEach(async () => emptyDatabase());
 
-  it('is the generator output for the default table names', () => {
-    expect(shipped).toBe(generateSCIMD1Migration());
+  it('is the generator output for the default table names, one file per schema change', () => {
+    const files = generateSCIMD1Migrations();
+    expect(files.map((file) => file.name)).toEqual(['0001_scim_d1', '0002_scim_d1_projection_pending']);
+    expect(shipped).toBe(files[0]?.sql);
+    expect(shippedPending).toBe(files[1]?.sql);
+  });
+
+  it('upgrades a database created from the first file alone', async () => {
+    const database = testDatabase();
+    await migrateDatabase(BETTER_AUTH);
+    await database.prepare('DROP TABLE scim_projection_pending').run();
+    const [, pending] = generateSCIMD1Migrations();
+    await database.batch((pending?.statements ?? []).map((sql) => database.prepare(sql)));
+    expect(await tableNames(database)).toEqual(
+      Object.values(DEFAULT_SCIM_D1_TABLE_NAMES).toSorted((a, b) => a.localeCompare(b)),
+    );
   });
 
   it('creates every table after Better Auth has created its own', async () => {
@@ -96,7 +115,7 @@ describe('generateSCIMD1Migration', () => {
     expect(await tableNames(database)).not.toContain('scim_user');
   });
 
-  it('starts with a comment naming the package, one statement per line', () => {
+  it('is the complete schema in one file, starting with a comment naming the package', () => {
     const lines = generateSCIMD1Migration().trimEnd().split('\n');
     expect(lines[0]).toMatch(/^-- .*@leed-ai\/better-auth-scim-d1/);
     expect(lines.filter((line) => !line.startsWith('--'))).toEqual(generateSCIMD1MigrationStatements());

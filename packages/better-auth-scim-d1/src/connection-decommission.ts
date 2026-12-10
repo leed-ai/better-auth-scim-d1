@@ -177,7 +177,7 @@ async function reconcileNextPage(
         ...(page?.hasMore ? { decommission_lease_expires_at: renewal } : complete),
       });
       await plan.commit();
-      await plan.runAfterCommit();
+      await plan.runAfterCommit(auth.logger);
       return (await findSCIMConnectionBinding(store, connectionId)) ?? binding;
     },
     { conflictError: conflict(connectionId) },

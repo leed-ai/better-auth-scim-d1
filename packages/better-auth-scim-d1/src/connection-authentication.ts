@@ -17,6 +17,7 @@ import {
   verifyManagedSCIMBearerToken,
 } from './managed-credentials.ts';
 import type { SCIMConnectionBinding } from './connection-binding.ts';
+import { drainPendingProjection } from './pending-projection.ts';
 import type { SCIMD1Store } from './request-plan.ts';
 import { createSCIMError } from './scim-error.ts';
 
@@ -214,6 +215,7 @@ export function createSCIMConnectionMiddleware(options: SCIMOptions, store: SCIM
       }
     }
 
+    await drainPendingProjection({ options, store }, ctx.context.logger, connection.provisioningDomainId);
     return { scimConnection: connection, scimPrincipal: principal };
   });
 }

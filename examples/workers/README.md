@@ -29,4 +29,4 @@ bun run test     # the example's tests inside workerd
 
 `openssl rand -base64 48` makes a suitable secret. `.dev.vars` is git-ignored.
 
-[`migrations/`](migrations) holds Better Auth's tables, the plugin's migration (a copy of the package's, checked by the tests) and the example application's table, applied in that order. To deploy your own copy, create a database with `wrangler d1 create`, put its id in [`wrangler.jsonc`](wrangler.jsonc), set the three secrets with `wrangler secret put`, and run `wrangler d1 migrations apply DB --remote`.
+[`migrations/`](migrations) holds Better Auth's tables, the plugin's first migration, the example application's table and the plugin's second migration (copies of the package's, checked by the tests), applied in that order. To deploy your own copy, create a database with `wrangler d1 create`, put its id in [`wrangler.jsonc`](wrangler.jsonc), set the three secrets with `wrangler secret put`, and run `wrangler d1 migrations apply DB --remote`.

@@ -40,7 +40,14 @@ export const SCIM_RESOURCE_SCHEMA_REGISTRY = {
     openAPISchema: OpenAPIUserResourceSchema,
     discoverySchema: SCIMUserResourceSchema,
     resourceType: SCIMUserResourceType,
-    filterAttributes: ['id', 'userName', 'externalId', 'emails.value', 'emails.work.value'] as const,
+    filterAttributes: [
+      'id',
+      'userName',
+      'externalId',
+      'displayName',
+      'emails.value',
+      'emails.work.value',
+    ] as const,
   },
   Group: {
     type: 'Group',

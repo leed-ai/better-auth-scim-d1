@@ -4,6 +4,13 @@ import type { BetterAuthPlugin } from 'better-auth';
 
 import type { SCIMOptions } from './configuration.ts';
 import { createSCIMConnectionMiddleware } from './connection-authentication.ts';
+import {
+  getSCIMResourceType,
+  getSCIMResourceTypes,
+  getSCIMSchema,
+  getSCIMSchemas,
+  getSCIMServiceProviderConfig,
+} from './discovery.ts';
 import { createGroupEndpoints } from './group-endpoints.ts';
 import { createManagedDecommissionEndpoint } from './managed-decommission.ts';
 import { createManagedConnectionReadEndpoints } from './managed-connection-endpoints.ts';
@@ -53,6 +60,11 @@ function createPlugin(options: SCIMOptions) {
       ...createUserReadEndpoints(runtime, middleware),
       ...createGroupEndpoints(runtime, middleware),
       ...createReconciliationEndpoints(runtime),
+      getSCIMServiceProviderConfig,
+      getSCIMSchemas,
+      getSCIMSchema,
+      getSCIMResourceTypes,
+      getSCIMResourceType,
       decommissionSCIMManagedConnection: createManagedDecommissionEndpoint(runtime, () => {
         requireManagedOptions();
       }),

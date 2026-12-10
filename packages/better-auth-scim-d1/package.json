@@ -23,6 +23,7 @@
   "files": [
     "dist",
     "src",
+    "migrations",
     "NOTICE"
   ],
   "type": "module",
@@ -33,6 +34,17 @@
       "types": "./dist/scim-d1.d.ts",
       "default": "./dist/scim-d1.js"
     },
+    "./migration": {
+      "source": "./src/migration.ts",
+      "types": "./dist/migration.d.ts",
+      "default": "./dist/migration.js"
+    },
+    "./tables": {
+      "source": "./src/tables.ts",
+      "types": "./dist/tables.d.ts",
+      "default": "./dist/tables.js"
+    },
+    "./migrations/*": "./migrations/*",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -44,17 +56,27 @@
     "check": "vp check",
     "test": "vp test"
   },
+  "dependencies": {
+    "@noble/hashes": "^2.2.0",
+    "zod": "^4.6.6"
+  },
   "devDependencies": {
+    "@better-auth/core": "^1.7.30",
+    "@better-auth/utils": "^0.5.2",
     "@cloudflare/vitest-plugin": "^1.8.5",
     "@cloudflare/workers-types": "^5.20261120.1",
     "@leed-ai/better-auth-scim-d1-repo-tools": "workspace:*",
     "better-auth": "^1.7.30",
+    "better-call": "^1.4.6",
     "typescript": "^7.0.2",
     "vite-plus": "^1.7.0",
     "wrangler": "^4.165.0"
   },
   "peerDependencies": {
-    "better-auth": "^1.7.30"
+    "@better-auth/core": "^1.7.30",
+    "@better-auth/utils": "^0.5.2",
+    "better-auth": "^1.7.30",
+    "better-call": "^1.4.6"
   },
   "engines": {
     "node": ">=22.18.0"

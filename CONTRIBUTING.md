@@ -41,6 +41,7 @@ bun run verify        # check, test and build every package, then the repository
 
 - Unit and property tests (fast-check) sit in each package's `test/` directory.
 - Code that touches D1 runs its tests in workerd through `@cloudflare/vitest-plugin`, against a real local D1 database.
+- Local D1 does not enforce Cloudflare's per-statement limits, so every package test runs under a harness (`packages/better-auth-scim-d1/test/support/d1-limits.ts`) that fails any statement with more than 100 bound parameters or over 100 KB. Bind a list as one JSON array with `prepareChunked` from `src/d1-limits.ts` rather than one parameter per value.
 - Code ported from `@better-auth/scim` brings its upstream tests with it, adapted to D1.
 
 ## Pull requests

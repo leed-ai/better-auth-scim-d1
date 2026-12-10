@@ -202,6 +202,7 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 ## Limits
 
 - 100 resources per page, 1,000 direct members per Group, 10 expressions per filter.
+- Every statement the plugin builds stays within D1's per-statement limits: at most 100 bound parameters and 100 KB. A statement that acts on a list of rows (Group members, role grants, subject revisions, reads by id) binds the list as one JSON array read with `json_each`, so its parameter count does not grow with the list, and splits a list longer than 64 KB of JSON across several statements in the same batch. The test suite fails any statement over either limit, since the SQLite in local `workerd` enforces neither.
 - A Group change that affects many users sends their projection statements in one batch; keep hook statements set-based. Connection decommissioning and `reconcileSCIMProjection` work in pages of 50 users, one batch per page.
 
 ## Packages

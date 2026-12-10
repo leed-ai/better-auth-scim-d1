@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/group-provisioning.ts and group-state.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
 import type { SCIMConnection } from './configuration.ts';
+import { prepareChunked } from './d1-limits.ts';
 import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
 import { createSCIMError } from './scim-error.ts';
 import { type SCIMGroup, type SCIMGroupRow, toSCIMGroup } from './scim-group-record.ts';
@@ -83,13 +84,15 @@ export async function findMemberUserIds(
   scimUserIds: readonly string[],
 ): Promise<Map<string, string>> {
   if (scimUserIds.length === 0) return new Map();
-  const { results } = await store.database
-    .prepare(
+  const results = await store.database.batch<{ id: string; user_id: string }>(
+    prepareChunked(
+      store.database,
       `SELECT id, user_id FROM ${q(store.tables.user)} WHERE connection_id = ? AND id IN (SELECT value FROM json_each(?))`,
-    )
-    .bind(connectionId, JSON.stringify([...new Set(scimUserIds)]))
-    .all<{ id: string; user_id: string }>();
-  return new Map(results.map((row) => [row.id, row.user_id]));
+      [...new Set(scimUserIds)],
+      (chunk) => [connectionId, chunk],
+    ),
+  );
+  return new Map(results.flatMap(({ results: rows }) => rows.map((row) => [row.id, row.user_id] as const)));
 }
 
 /** Fails with `invalidValue` unless every id names a SCIM User of the connection. */
@@ -190,7 +193,7 @@ export function planGroupMetadataUpdate(plan: RequestPlan, group: SCIMGroup): vo
   );
 }
 
-/** Records membership changes as two set-based statements. */
+/** Records membership changes as set-based statements: one delete and one insert per chunk of ids. */
 export function planMembershipChanges(
   plan: RequestPlan,
   group: Pick<SCIMGroup, 'id' | 'connectionId'>,
@@ -198,24 +201,19 @@ export function planMembershipChanges(
   removed: readonly string[],
 ): void {
   const table = q(plan.store.tables.groupMember);
-  if (removed.length > 0) {
-    plan.add(
-      plan.prepare(
-        `DELETE FROM ${table} WHERE group_id = ? AND scim_user_id IN (SELECT value FROM json_each(?))`,
-        group.id,
-        JSON.stringify(removed),
-      ),
-    );
-  }
-  if (added.length > 0) {
-    plan.add(
-      plan.prepare(
-        `INSERT INTO ${table} (group_id, scim_user_id, connection_id, created_at) SELECT ?, value, ?, ? FROM json_each(?)`,
-        group.id,
-        group.connectionId,
-        plan.timestamp,
-        JSON.stringify(added),
-      ),
-    );
-  }
+  const { database } = plan.store;
+  plan.add(
+    ...prepareChunked(
+      database,
+      `DELETE FROM ${table} WHERE group_id = ? AND scim_user_id IN (SELECT value FROM json_each(?))`,
+      removed,
+      (chunk) => [group.id, chunk],
+    ),
+    ...prepareChunked(
+      database,
+      `INSERT INTO ${table} (group_id, scim_user_id, connection_id, created_at) SELECT ?, value, ?, ? FROM json_each(?)`,
+      added,
+      (chunk) => [group.id, group.connectionId, plan.timestamp, chunk],
+    ),
+  );
 }

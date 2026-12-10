@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { chunkJSONArray } from './d1-limits.ts';
 import type { IdentityGraph, SCIMSubject } from './identity-graph.ts';
 import type { RequestPlan } from './request-plan.ts';
 import { createSCIMError } from './scim-error.ts';
@@ -69,8 +70,9 @@ export function planProfileSource(plan: RequestPlan, subject: SCIMSubject, scimU
 }
 
 /**
- * Records {@link planSubjectLock} for many Better Auth users that all have subjects, as two set-based
- * statements: one assertion that every subject is at the revision read, one increment.
+ * Records {@link planSubjectLock} for many Better Auth users that all have subjects, as set-based
+ * statements: per chunk of users, one assertion that every subject is at the revision read and one
+ * increment.
  */
 export function planSubjectLocks(plan: RequestPlan, graph: IdentityGraph, userIds: readonly string[]): void {
   const seen = locked.get(plan) ?? new Set<string>();
@@ -86,16 +88,17 @@ export function planSubjectLocks(plan: RequestPlan, graph: IdentityGraph, userId
   if (existing.length === 0) return;
   for (const subject of existing) seen.add(subject.userId);
   const table = q(plan.store.tables.subject);
-  const expected = JSON.stringify(existing.map((subject) => [subject.userId, subject.revision]));
-  plan.expect(
-    `NOT EXISTS (SELECT 1 FROM json_each(?) AS e LEFT JOIN ${table} AS s ON s.user_id = json_extract(e.value, '$[0]') WHERE s.revision IS NOT json_extract(e.value, '$[1]'))`,
-    expected,
-  );
-  plan.add(
-    plan.prepare(
-      `UPDATE ${table} SET revision = revision + 1, updated_at = ? WHERE user_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`,
-      plan.timestamp,
+  for (const expected of chunkJSONArray(existing.map((subject) => [subject.userId, subject.revision]))) {
+    plan.expect(
+      `NOT EXISTS (SELECT 1 FROM json_each(?) AS e LEFT JOIN ${table} AS s ON s.user_id = json_extract(e.value, '$[0]') WHERE s.revision IS NOT json_extract(e.value, '$[1]'))`,
       expected,
-    ),
-  );
+    );
+    plan.add(
+      plan.prepare(
+        `UPDATE ${table} SET revision = revision + 1, updated_at = ? WHERE user_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`,
+        plan.timestamp,
+        expected,
+      ),
+    );
+  }
 }

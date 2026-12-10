@@ -1,5 +1,23 @@
 # @leed-ai/better-auth-scim-d1
 
+## 0.0.2
+
+### Patch Changes
+
+- [#13](https://github.com/leed-ai/better-auth-scim-d1/pull/13) [`771f085`](https://github.com/leed-ai/better-auth-scim-d1/commit/771f085f7af3db029b7c7bdde08013cd044dbfd0) Thanks [@kingmesal](https://github.com/kingmesal)! - Work that runs after a request's batch commits (removing deleted sessions from Better Auth's `secondaryStorage`, `scheduleProjection`) no longer turns a committed SCIM change into an error response when it fails: each failure is logged through Better Auth's logger and the remaining callbacks still run.
+
+- [#11](https://github.com/leed-ai/better-auth-scim-d1/pull/11) [`1236494`](https://github.com/leed-ai/better-auth-scim-d1/commit/12364949d536c78c8377e63b447ec172d6ddaee6) Thanks [@kingmesal](https://github.com/kingmesal)! - Keep every statement within Cloudflare D1's per-statement limits (100 bound parameters, 100 KB): statements over lists of Group members, role grants, subject revisions and ids bind the list as JSON and split it across several statements in the same batch when it is longer than 64 KB, so a 1,000-member Group change with long ids no longer builds a statement D1 refuses.
+
+- [#15](https://github.com/leed-ai/better-auth-scim-d1/pull/15) [`4c91509`](https://github.com/leed-ai/better-auth-scim-d1/commit/4c91509dc5843253b9bca2f09ef1365a7f13b616) Thanks [@kingmesal](https://github.com/kingmesal)! - Accept a PATCH whose path is the whole Enterprise User extension when its value also declares `schemas: ["urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"]`, as clients that serialize the extension as its own object send. It used to fail with `invalidPath`. Found by scim2-tester.
+
+- [#14](https://github.com/leed-ai/better-auth-scim-d1/pull/14) [`12169ef`](https://github.com/leed-ai/better-auth-scim-d1/commit/12169eff400aebf49692f5bdc9a56c60d70b31ad) Thanks [@kingmesal](https://github.com/kingmesal)! - Add `afterCommit(callback)` to the reconcile hooks' context and to `identity.resolveUser`'s, for side effects that are not SQL (cache invalidation, notifications). Callbacks run only after the request's batch commits; one that fails is logged through Better Auth's logger and never changes the SCIM response.
+
+- [#14](https://github.com/leed-ai/better-auth-scim-d1/pull/14) [`12169ef`](https://github.com/leed-ai/better-auth-scim-d1/commit/12169eff400aebf49692f5bdc9a56c60d70b31ad) Thanks [@kingmesal](https://github.com/kingmesal)! - Give `identity.reconcileUser` and `projection.reconcileUser` the user's profile and whether the request created the user: `profile` (`scimUserId`, `connectionId`, `userName`, primary `email`, `name` with `givenName`, `familyName` and `formatted`, `displayName`, `externalId`, `active`) taken from the SCIM User as the request wrote it, and `isNewUser`. A hook can now insert its application's own rows on the create that makes the user, without reading the not-yet-committed Better Auth user.
+
+- [#13](https://github.com/leed-ai/better-auth-scim-d1/pull/13) [`771f085`](https://github.com/leed-ai/better-auth-scim-d1/commit/771f085f7af3db029b7c7bdde08013cd044dbfd0) Thanks [@kingmesal](https://github.com/kingmesal)! - Page the projection of large Group changes. A request reprojects at most `maxInlineProjectionUsers` Better Auth users (default 50) in its own batch and records the rest as pending projection work in the same batch, so a 1,000-member Group change no longer holds D1's writer for one giant batch. Pending work is processed one page per batch by the new server-only `processPendingSCIMProjection` (idempotent, safe to run concurrently under a lease), driven by your own background job when you pass the new `scheduleProjection` option, or otherwise by later SCIM requests for the provisioning domain. Requires the new migration `migrations/0002_scim_d1_projection_pending.sql`; `generateSCIMD1Migrations` generates it for custom table names, and `generateSCIMD1Migration` now returns the complete current schema.
+
+- [#15](https://github.com/leed-ai/better-auth-scim-d1/pull/15) [`4c91509`](https://github.com/leed-ai/better-auth-scim-d1/commit/4c91509dc5843253b9bca2f09ef1365a7f13b616) Thanks [@kingmesal](https://github.com/kingmesal)! - Answer requests no endpoint serves with SCIM errors instead of empty responses: an unknown path under `/scim/v2` gets a SCIM 404, a method an endpoint does not serve (such as `POST /ServiceProviderConfig`) a 405 with `Allow`, and `/Bulk`, `/Me` and root-level `/.search` a 501. Adds `POST /Users/.search` and `POST /Groups/.search` (RFC 7644 section 3.4.3), answered like the `GET` list query. Found by running scim2-tester against the example Worker.
+
 ## 0.0.1
 
 ### Patch Changes

@@ -35,17 +35,27 @@
     "packages/better-auth-scim-d1": {
       "name": "@leed-ai/better-auth-scim-d1",
       "version": "0.0.0",
+      "dependencies": {
+        "@noble/hashes": "^2.2.0",
+        "zod": "^4.6.6",
+      },
       "devDependencies": {
+        "@better-auth/core": "^1.7.30",
+        "@better-auth/utils": "^0.5.2",
         "@cloudflare/vitest-plugin": "^1.8.5",
         "@cloudflare/workers-types": "^5.20261120.1",
         "@leed-ai/better-auth-scim-d1-repo-tools": "workspace:*",
         "better-auth": "^1.7.30",
+        "better-call": "^1.4.6",
         "typescript": "^7.0.2",
         "vite-plus": "^1.7.0",
         "wrangler": "^4.165.0",
       },
       "peerDependencies": {
+        "@better-auth/core": "^1.7.30",
+        "@better-auth/utils": "^0.5.2",
         "better-auth": "^1.7.30",
+        "better-call": "^1.4.6",
       },
     },
     "tooling/repo": {

@@ -17,8 +17,13 @@ const messages = (...packages: PackageWithImports[]): string[] =>
 const RANGE = PEER_POLICY['better-auth'] ?? '';
 
 describe('the peer policy', () => {
-  it('takes better-auth as a peer from the forked release', () => {
-    expect(PEER_POLICY).toEqual({ 'better-auth': '^1.7.30' });
+  it('takes better-auth as a peer from the forked release, with the core packages that release uses', () => {
+    expect(PEER_POLICY).toEqual({
+      '@better-auth/core': '^1.7.30',
+      '@better-auth/utils': '^0.5.2',
+      'better-auth': '^1.7.30',
+      'better-call': '^1.4.6',
+    });
   });
 });
 

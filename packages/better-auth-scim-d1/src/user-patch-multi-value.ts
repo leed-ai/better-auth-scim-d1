@@ -63,13 +63,29 @@ export function parseEnterprisePatchObject(value: unknown, attribute: string): R
   return clonePatchRecord(parsed.data);
 }
 
+/**
+ * Drops a `schemas` member that declares only the Enterprise User extension itself from a value
+ * that patches the whole extension, as clients that serialize the extension as its own resource send.
+ */
+function withoutOwnSchemaDeclaration(value: unknown): unknown {
+  if (!isRecord(value) || !('schemas' in value)) return value;
+  const { schemas, ...rest } = value;
+  const ownOnly =
+    Array.isArray(schemas) &&
+    schemas.every(
+      (schema) =>
+        typeof schema === 'string' && schema.toLowerCase() === SCIM_ENTERPRISE_USER_SCHEMA.toLowerCase(),
+    );
+  return ownOnly ? rest : value;
+}
+
 export function mergeEnterprisePatchObject(
   current: unknown,
   value: unknown,
   attribute: string,
 ): Record<string, unknown> {
   const currentEnterprise = isRecord(current) ? current : {};
-  const patch = parseEnterprisePatchObject(value, attribute);
+  const patch = parseEnterprisePatchObject(withoutOwnSchemaDeclaration(value), attribute);
   const currentManager = currentEnterprise.manager;
   const patchManager = patch.manager;
   return {

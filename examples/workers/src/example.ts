@@ -2,6 +2,8 @@
 import { scimD1 } from '@leed-ai/better-auth-scim-d1';
 import { betterAuth } from 'better-auth';
 
+import { captureExchange } from './capture.ts';
+
 /** The example deployment's bindings and secrets (wrangler.jsonc, .dev.vars). */
 export interface Env {
   /** The D1 database Better Auth and the plugin share. */
@@ -14,6 +16,12 @@ export interface Env {
   readonly ADMIN_TOKEN: string;
   /** The public origin, when the Worker is reached through a tunnel or proxy; defaults to the request's origin. */
   readonly BETTER_AUTH_URL?: string;
+  /**
+   * Capture mode, for local validation runs only: when set, every SCIM request and its response is
+   * POSTed as JSON (without the Authorization header) to this URL, which `bun run validate:serve`
+   * points at a receiver that writes each one to a file.
+   */
+  readonly SCIM_CAPTURE_URL?: string;
 }
 
 /** The roles the example application knows, strongest first. */
@@ -141,9 +149,27 @@ function isAdmin(request: Request, env: Env): boolean {
  * Serves the example: Better Auth (and its SCIM endpoints) under `/api/auth`, the admin routes that
  * manage SCIM connections under `/admin/scim`, and `GET /health`.
  */
-export async function handleExampleRequest(request: Request, env: Env): Promise<Response> {
+export async function handleExampleRequest(
+  request: Request,
+  env: Env,
+  waitUntil: (promise: Promise<unknown>) => void = () => undefined,
+): Promise<Response> {
   const url = new URL(request.url);
   const auth = createAuth(env, env.BETTER_AUTH_URL ?? url.origin);
+  if (env.SCIM_CAPTURE_URL && url.pathname.startsWith('/api/auth/scim/v2/')) {
+    const captureURL = env.SCIM_CAPTURE_URL;
+    const body = await request.clone().text();
+    const response = await auth.handler(request);
+    const exchange = await captureExchange(request, body, response);
+    waitUntil(
+      fetch(captureURL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(exchange),
+      }).catch(() => undefined),
+    );
+    return response;
+  }
   if (url.pathname.startsWith('/api/auth/')) return await auth.handler(request);
   if (url.pathname.startsWith('/admin/scim/') && request.method === 'POST') {
     if (!isAdmin(request, env)) return Response.json({ error: 'unauthorized' }, { status: 401 });

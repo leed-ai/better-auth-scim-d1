@@ -18,6 +18,8 @@ reports/
 !.env.example
 .dev.vars
 .dev.vars.*
+# capture mode output: real identity-provider traffic until it is redacted
+captures/
 
 # git worktrees for parallel branches
 .worktrees/

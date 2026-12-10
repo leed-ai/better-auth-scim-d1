@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { APIError } from 'better-auth/api';
-import type { BetterAuthPlugin } from 'better-auth';
+import type { AuthContext, BetterAuthPlugin } from 'better-auth';
 
 import type { SCIMOptions } from './configuration.ts';
 import { createSCIMConnectionMiddleware } from './connection-authentication.ts';
@@ -23,6 +23,7 @@ import { validateSCIMOptions } from './options-validation.ts';
 import type { SCIMD1Store } from './request-plan.ts';
 import { createReconciliationEndpoints } from './reconciliation-endpoints.ts';
 import { normalizeSCIMRequest, restoreSCIMResponse, scimErrorAfterHook } from './request-normalization.ts';
+import { createSCIMRouteGuard, rewriteSCIMSearchRequest } from './scim-routes.ts';
 import { resolveSCIMD1TableNames } from './tables.ts';
 import { createUserReadEndpoints } from './user-read-endpoints.ts';
 import { createUserWriteEndpoints } from './user-write-endpoints.ts';
@@ -45,11 +46,18 @@ function createPlugin(options: SCIMOptions) {
   };
   const runtime = { options, store };
   const middleware = createSCIMConnectionMiddleware(options, store);
+  const guardRoute = createSCIMRouteGuard();
   return {
     id: SCIM_D1_PLUGIN_ID,
-    async onRequest(request) {
-      if (!new URL(request.url).pathname.includes('/scim/v2/')) return undefined;
-      return await normalizeSCIMRequest(request, options);
+    // Better Auth always passes its context; a direct call without one skips the route guard.
+    async onRequest(incoming: Request, ctx?: AuthContext) {
+      if (!new URL(incoming.url).pathname.includes('/scim/v2/')) return undefined;
+      const search = await rewriteSCIMSearchRequest(incoming);
+      if (search && 'response' in search) return search;
+      const request = search?.request ?? incoming;
+      const unrouted = ctx ? guardRoute(request, ctx.options.plugins) : undefined;
+      if (unrouted) return { response: unrouted };
+      return (await normalizeSCIMRequest(request, options)) ?? search;
     },
     async onResponse(response) {
       return await restoreSCIMResponse(response);

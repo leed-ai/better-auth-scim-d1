@@ -10,7 +10,10 @@
     "check": "vp check",
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
     "test": "vp test",
-    "migrate": "wrangler d1 migrations apply DB --local"
+    "migrate": "wrangler d1 migrations apply DB --local",
+    "validate:serve": "bun scripts/validate-serve.ts",
+    "test:conformance:local": "bun scripts/conformance.ts",
+    "capture:fixtures": "bun scripts/capture-to-fixtures.ts"
   },
   "dependencies": {
     "@leed-ai/better-auth-scim-d1": "workspace:*"

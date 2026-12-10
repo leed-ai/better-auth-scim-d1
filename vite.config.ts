@@ -50,7 +50,7 @@ export default defineConfig({
       },
       {
         // Command-line entry points report to the terminal.
-        files: ['tooling/repo/src/cli/**'],
+        files: ['tooling/repo/src/cli/**', 'examples/*/scripts/**'],
         rules: { 'no-console': 'off' },
       },
     ],

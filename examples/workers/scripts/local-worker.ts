@@ -2,7 +2,7 @@
 // Runs the example Worker locally with `wrangler dev` and a local D1 database, for validation runs.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,12 +33,15 @@ const secret = () => randomBytes(32).toString('base64url');
  */
 export function ensureDevVars(): Record<string, string> {
   const path = join(EXAMPLE_DIR, '.dev.vars');
-  if (!existsSync(path)) {
+  try {
+    // `wx` creates the file only if it does not exist, so an existing one is never overwritten.
     writeFileSync(
       path,
       `BETTER_AUTH_SECRET=${secret()}\nSCIM_CREDENTIAL_HASH_SECRET=${secret()}\nADMIN_TOKEN=${secret()}\n`,
-      { mode: 0o600 },
+      { mode: 0o600, flag: 'wx' },
     );
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
   }
   const vars: Record<string, string> = {};
   for (const line of readFileSync(path, 'utf8').split('\n')) {

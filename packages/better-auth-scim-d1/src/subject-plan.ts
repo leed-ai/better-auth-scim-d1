@@ -67,3 +67,35 @@ export function planProfileSource(plan: RequestPlan, subject: SCIMSubject, scimU
     ),
   );
 }
+
+/**
+ * Records {@link planSubjectLock} for many Better Auth users that all have subjects, as two set-based
+ * statements: one assertion that every subject is at the revision read, one increment.
+ */
+export function planSubjectLocks(plan: RequestPlan, graph: IdentityGraph, userIds: readonly string[]): void {
+  const seen = locked.get(plan) ?? new Set<string>();
+  locked.set(plan, seen);
+  const pending = [...new Set(userIds)].filter((userId) => !seen.has(userId));
+  const existing = pending.flatMap((userId) => {
+    const subject = graph.subjects.get(userId);
+    return subject ? [subject] : [];
+  });
+  for (const userId of pending) {
+    if (!graph.subjects.has(userId)) planSubjectLock(plan, graph, userId);
+  }
+  if (existing.length === 0) return;
+  for (const subject of existing) seen.add(subject.userId);
+  const table = q(plan.store.tables.subject);
+  const expected = JSON.stringify(existing.map((subject) => [subject.userId, subject.revision]));
+  plan.expect(
+    `NOT EXISTS (SELECT 1 FROM json_each(?) AS e LEFT JOIN ${table} AS s ON s.user_id = json_extract(e.value, '$[0]') WHERE s.revision IS NOT json_extract(e.value, '$[1]'))`,
+    expected,
+  );
+  plan.add(
+    plan.prepare(
+      `UPDATE ${table} SET revision = revision + 1, updated_at = ? WHERE user_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`,
+      plan.timestamp,
+      expected,
+    ),
+  );
+}

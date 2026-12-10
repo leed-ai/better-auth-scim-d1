@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import type { SCIMFilter, SCIMFilterOperator } from './scim-filter.ts';
+import type { SCIMFilter, SCIMFilterAttribute, SCIMFilterOperator } from './scim-filter.ts';
 
 /** How one filterable attribute is stored. */
 export interface SCIMFilterColumn {
@@ -57,15 +57,20 @@ function compileComparison(
 }
 
 /** Compiles a parsed filter to SQL over the given attribute columns. */
-export function compileSCIMFilter<Attribute extends string>(
-  filter: SCIMFilter<Attribute>,
-  columns: Readonly<Record<Attribute, SCIMFilterColumn>>,
+export function compileSCIMFilter(
+  filter: SCIMFilter,
+  columns: Readonly<Partial<Record<SCIMFilterAttribute, SCIMFilterColumn>>>,
 ): SCIMFilterSQL {
+  const columnOf = (attribute: SCIMFilterAttribute): SCIMFilterColumn => {
+    const column = columns[attribute];
+    if (!column) throw new TypeError(`No column stores the filter attribute ${attribute}`);
+    return column;
+  };
   switch (filter.kind) {
     case 'compare':
-      return compileComparison(columns[filter.attribute], filter.operator, filter.value);
+      return compileComparison(columnOf(filter.attribute), filter.operator, filter.value);
     case 'present': {
-      const column = columns[filter.attribute];
+      const column = columnOf(filter.attribute);
       return {
         sql:
           column.storage === 'email-index'

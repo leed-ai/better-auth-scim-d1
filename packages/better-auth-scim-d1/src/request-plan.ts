@@ -72,6 +72,7 @@ export class RequestPlan {
   readonly now: Date;
   readonly #requestId = crypto.randomUUID();
   readonly #statements: D1PreparedStatement[] = [];
+  readonly #afterCommit: (() => Promise<void>)[] = [];
   #guards = 0;
   #committed = false;
 
@@ -116,6 +117,19 @@ export class RequestPlan {
       ),
     );
     this.#guards += 1;
+  }
+
+  /**
+   * Registers work that runs only once the batch has committed, such as clearing a cache that mirrors
+   * rows the batch changed. It runs in order after the batch; a failure there leaves the batch committed.
+   */
+  afterCommit(callback: () => Promise<void>): void {
+    this.#afterCommit.push(callback);
+  }
+
+  /** Runs the callbacks registered with {@link afterCommit}. */
+  async runAfterCommit(): Promise<void> {
+    for (const callback of this.#afterCommit) await callback();
   }
 
   /** Sends every recorded statement as one batch. Throws {@link SCIMStaleReadError} or {@link SCIMConstraintError} when it rolls back. */

@@ -1,7 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "vite-plus/client"]
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "vite-plus/client"],
+    // Upstream @better-auth/scim compiles with these two off. Matching it keeps the ported protocol
+    // modules line-for-line comparable with upstream, so taking in a new release stays a diff.
+    "exactOptionalPropertyTypes": false,
+    "noPropertyAccessFromIndexSignature": false
   },
   "include": ["src", "test", "vite.config.ts"]
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { chunkJSONArray } from './d1-limits.ts';
 import type { SCIMAuthorizationSource } from './hook-types.ts';
 import type { SCIMD1Store } from './request-plan.ts';
 import { type SCIMGroup, type SCIMGroupRow, toSCIMGroup } from './scim-group-record.ts';
@@ -58,7 +59,10 @@ export class IdentityGraph {
     this.#loadedUserIds = new Set(userIds);
   }
 
-  /** Reads the graph of these Better Auth users, plus these Groups even when no loaded user is a member. */
+  /**
+   * Reads the graph of these Better Auth users, plus these Groups even when no loaded user is a
+   * member, in one read batch: the user ids are bound as JSON in chunks, five reads per chunk.
+   */
   static async load(
     store: SCIMD1Store,
     userIds: readonly string[],
@@ -66,41 +70,31 @@ export class IdentityGraph {
   ): Promise<IdentityGraph> {
     const graph = new IdentityGraph(userIds);
     const { database, tables } = store;
-    const users = JSON.stringify([...new Set(userIds)]);
-    const scimUsers = `SELECT id FROM ${q(tables.user)} WHERE user_id IN (SELECT value FROM json_each(?1))`;
-    const results = await database.batch<Record<string, unknown>>([
-      database
-        .prepare(`SELECT * FROM ${q(tables.user)} WHERE user_id IN (SELECT value FROM json_each(?1))`)
-        .bind(users),
-      database
-        .prepare(
-          `SELECT user_id, profile_source_id, revision FROM ${q(tables.subject)} WHERE user_id IN (SELECT value FROM json_each(?1))`,
-        )
-        .bind(users),
-      database
-        .prepare(
-          `SELECT id FROM ${q(tables.connection)} WHERE status <> 'active' AND id IN (SELECT connection_id FROM ${q(tables.user)} WHERE user_id IN (SELECT value FROM json_each(?1)))`,
-        )
-        .bind(users),
-      database
-        .prepare(
-          `SELECT group_id, scim_user_id FROM ${q(tables.groupMember)} WHERE scim_user_id IN (${scimUsers})`,
-        )
-        .bind(users),
-      database
-        .prepare(
-          `SELECT * FROM ${q(tables.group)} WHERE id IN (SELECT group_id FROM ${q(tables.groupMember)} WHERE scim_user_id IN (${scimUsers})) OR id IN (SELECT value FROM json_each(?2))`,
-        )
-        .bind(users, JSON.stringify([...new Set(groupIds)])),
-      database
-        .prepare(
-          `SELECT * FROM ${q(tables.projectionGrant)} WHERE user_id IN (SELECT value FROM json_each(?1))`,
-        )
-        .bind(users),
-    ]);
-    // Each result holds the rows of its own SELECT above, typed here per statement.
+    const inUsers = 'IN (SELECT value FROM json_each(?))';
+    const scimUsers = `SELECT id FROM ${q(tables.user)} WHERE user_id ${inUsers}`;
+    const reads = [
+      `SELECT * FROM ${q(tables.user)} WHERE user_id ${inUsers}`,
+      `SELECT user_id, profile_source_id, revision FROM ${q(tables.subject)} WHERE user_id ${inUsers}`,
+      `SELECT id FROM ${q(tables.connection)} WHERE status <> 'active' AND id IN (SELECT connection_id FROM ${q(tables.user)} WHERE user_id ${inUsers})`,
+      `SELECT group_id, scim_user_id FROM ${q(tables.groupMember)} WHERE scim_user_id IN (${scimUsers})`,
+      `SELECT * FROM ${q(tables.group)} WHERE id IN (SELECT group_id FROM ${q(tables.groupMember)} WHERE scim_user_id IN (${scimUsers}))`,
+      `SELECT * FROM ${q(tables.projectionGrant)} WHERE user_id ${inUsers}`,
+    ];
+    const userChunks = chunkJSONArray([...new Set(userIds)]);
+    const groupChunks = chunkJSONArray([...new Set(groupIds)]);
+    const statements = [
+      ...userChunks.flatMap((chunk) => reads.map((sql) => database.prepare(sql).bind(chunk))),
+      ...groupChunks.map((chunk) =>
+        database.prepare(`SELECT * FROM ${q(tables.group)} WHERE id ${inUsers}`).bind(chunk),
+      ),
+    ];
+    if (statements.length === 0) return graph;
+    const results = await database.batch<Record<string, unknown>>(statements);
+    // Each result holds the rows of its own SELECT above, typed here per read.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const rows = <Row>(index: number): Row[] => (results[index]?.results ?? []) as Row[];
+    const rowsOf = <Row>(index: number): Row[] => (results[index]?.results ?? []) as Row[];
+    const rows = <Row>(read: number): Row[] =>
+      userChunks.flatMap((_, chunk) => rowsOf<Row>(chunk * reads.length + read));
     for (const row of rows<SCIMUserRow>(0)) graph.scimUsers.set(row.id, toSCIMUser(row));
     for (const row of rows<{ user_id: string; profile_source_id: string | null; revision: number }>(1)) {
       graph.subjects.set(row.user_id, {
@@ -113,7 +107,11 @@ export class IdentityGraph {
     for (const row of rows<{ group_id: string; scim_user_id: string }>(3)) {
       graph.#memberships.add(membershipKey(row.group_id, row.scim_user_id));
     }
-    for (const row of rows<SCIMGroupRow>(4)) graph.groups.set(row.id, toSCIMGroup(row));
+    const groupRows = [
+      ...rows<SCIMGroupRow>(4),
+      ...groupChunks.flatMap((_, chunk) => rowsOf<SCIMGroupRow>(userChunks.length * reads.length + chunk)),
+    ];
+    for (const row of groupRows) graph.groups.set(row.id, toSCIMGroup(row));
     for (const row of rows<GrantRow>(5)) {
       graph.grants.push({
         scimUserId: row.scim_user_id,

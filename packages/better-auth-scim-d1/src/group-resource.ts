@@ -2,6 +2,7 @@
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/group-provisioning.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
 import type { SCIMAttributeProjection, SCIMCollectionQueryInput } from './collection-query-types.ts';
 import { parseSCIMAttributeProjection } from './collection-query.ts';
+import { prepareChunked } from './d1-limits.ts';
 import { SCIM_MAX_GROUP_MEMBERS } from './group-schemas.ts';
 import type { SCIMD1Store } from './request-plan.ts';
 import { projectSCIMResourceAttributes } from './resource-attribute-projection.ts';
@@ -75,13 +76,15 @@ export async function createProjectedGroupResources(
 ) {
   const membersByGroup = new Map<string, MemberRow[]>();
   if (groups.length > 0 && projectionRequestsGroupMembers(projection)) {
-    const { results } = await store.database
-      .prepare(
+    const pages = await store.database.batch<MemberRow>(
+      prepareChunked(
+        store.database,
         `SELECT m.group_id, m.scim_user_id, u.display_name FROM ${q(store.tables.groupMember)} m JOIN ${q(store.tables.user)} u ON u.id = m.scim_user_id WHERE m.group_id IN (SELECT value FROM json_each(?)) ORDER BY m.created_at, m.scim_user_id`,
-      )
-      .bind(JSON.stringify(groups.map((group) => group.id)))
-      .all<MemberRow>();
-    for (const row of results) {
+        groups.map((group) => group.id),
+        (chunk) => [chunk],
+      ),
+    );
+    for (const row of pages.flatMap(({ results }) => results)) {
       const members = membersByGroup.get(row.group_id) ?? [];
       members.push(row);
       membersByGroup.set(row.group_id, members);

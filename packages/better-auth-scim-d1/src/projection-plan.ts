@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/projection.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
 import type { SCIMOptions } from './configuration.ts';
+import { prepareChunked } from './d1-limits.ts';
 import { createSCIMReadContext, createSCIMReconcileContext, planHookStatements } from './hook-context.ts';
 import type { SCIMAuthorizationSource, SCIMIdentitySource, SCIMProjectedRoleGrant } from './hook-types.ts';
 import type { IdentityGraph, SCIMProjectionGrant } from './identity-graph.ts';
@@ -112,7 +113,7 @@ async function buildDesiredGrants(
 
 const field = (index: number) => `json_extract(value, '$[${index}]')`;
 
-/** Records a grant diff as at most two set-based statements, however many grants change. */
+/** Records a grant diff as set-based statements, one delete and one insert per chunk of grants. */
 function planGrantChanges(
   plan: RequestPlan,
   existing: readonly SCIMProjectionGrant[],
@@ -123,37 +124,30 @@ function planGrantChanges(
   const existingKeys = new Set(existing.map(grantIdentity));
   const removed = existing.filter((grant) => !desiredKeys.has(grantIdentity(grant)));
   const added = desired.filter((grant) => !existingKeys.has(grantIdentity(grant)));
-  if (removed.length > 0) {
-    plan.add(
-      plan.prepare(
-        `DELETE FROM ${table} WHERE (scim_user_id, source_kind, source_id, role) IN (SELECT ${[0, 1, 2, 3].map(field).join(', ')} FROM json_each(?))`,
-        JSON.stringify(
-          removed.map((grant) => [grant.scimUserId, grant.sourceKind, grant.sourceId, grant.role]),
-        ),
-      ),
-    );
-  }
-  if (added.length > 0) {
-    plan.add(
-      plan.prepare(
-        `INSERT INTO ${table} (scim_user_id, source_kind, source_id, role, connection_id, provisioning_domain_id, user_id, source_value, created_at, updated_at) SELECT ${[0, 1, 2, 3, 4, 5, 6, 7].map(field).join(', ')}, ?, ? FROM json_each(?)`,
-        plan.timestamp,
-        plan.timestamp,
-        JSON.stringify(
-          added.map((grant) => [
-            grant.scimUserId,
-            grant.sourceKind,
-            grant.sourceId,
-            grant.role,
-            grant.connectionId,
-            grant.provisioningDomainId,
-            grant.userId,
-            grant.sourceValue,
-          ]),
-        ),
-      ),
-    );
-  }
+  const { database } = plan.store;
+  plan.add(
+    ...prepareChunked(
+      database,
+      `DELETE FROM ${table} WHERE (scim_user_id, source_kind, source_id, role) IN (SELECT ${[0, 1, 2, 3].map(field).join(', ')} FROM json_each(?))`,
+      removed.map((grant) => [grant.scimUserId, grant.sourceKind, grant.sourceId, grant.role]),
+      (chunk) => [chunk],
+    ),
+    ...prepareChunked(
+      database,
+      `INSERT INTO ${table} (scim_user_id, source_kind, source_id, role, connection_id, provisioning_domain_id, user_id, source_value, created_at, updated_at) SELECT ${[0, 1, 2, 3, 4, 5, 6, 7].map(field).join(', ')}, ?, ? FROM json_each(?)`,
+      added.map((grant) => [
+        grant.scimUserId,
+        grant.sourceKind,
+        grant.sourceId,
+        grant.role,
+        grant.connectionId,
+        grant.provisioningDomainId,
+        grant.userId,
+        grant.sourceValue,
+      ]),
+      (chunk) => [plan.timestamp, plan.timestamp, chunk],
+    ),
+  );
 }
 
 /**

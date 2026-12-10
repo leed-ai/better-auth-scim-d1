@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import type { SCIMConnection } from './configuration.ts';
+import { prepareChunked } from './d1-limits.ts';
 import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
 import { createSCIMError } from './scim-error.ts';
 import { quoteIdentifier as q } from './tables.ts';
@@ -73,13 +74,15 @@ export async function findDecommissionedSCIMConnectionIds(
   connectionIds: readonly string[],
 ): Promise<Set<string>> {
   if (connectionIds.length === 0) return new Set();
-  const { results } = await store.database
-    .prepare(
+  const pages = await store.database.batch<{ id: string }>(
+    prepareChunked(
+      store.database,
       `SELECT id FROM ${q(store.tables.connection)} WHERE id IN (SELECT value FROM json_each(?)) AND status <> 'active'`,
-    )
-    .bind(JSON.stringify([...new Set(connectionIds)]))
-    .all<{ id: string }>();
-  return new Set(results.map(({ id }) => id));
+      [...new Set(connectionIds)],
+      (chunk) => [chunk],
+    ),
+  );
+  return new Set(pages.flatMap(({ results }) => results.map(({ id }) => id)));
 }
 
 /**

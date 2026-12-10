@@ -27,9 +27,13 @@
         "@cloudflare/vitest-plugin": "^1.8.5",
         "@cloudflare/workers-types": "^5.20261120.1",
         "@leed-ai/better-auth-scim-d1-repo-tools": "workspace:*",
+        "better-auth": "^1.7.30",
         "typescript": "^7.0.2",
         "vite-plus": "^1.7.0",
         "wrangler": "^4.165.0",
+      },
+      "peerDependencies": {
+        "better-auth": "^1.7.30",
       },
     },
     "packages/better-auth-scim-d1": {

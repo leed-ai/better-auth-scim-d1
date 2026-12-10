@@ -8,8 +8,9 @@
   "scripts": {
     "build": "wrangler deploy --dry-run --outdir dist",
     "check": "vp check",
-    "dev": "wrangler dev",
-    "test": "vp test"
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "test": "vp test",
+    "migrate": "wrangler d1 migrations apply DB --local"
   },
   "dependencies": {
     "@leed-ai/better-auth-scim-d1": "workspace:*"
@@ -18,8 +19,12 @@
     "@cloudflare/vitest-plugin": "^1.8.5",
     "@cloudflare/workers-types": "^5.20261120.1",
     "@leed-ai/better-auth-scim-d1-repo-tools": "workspace:*",
+    "better-auth": "^1.7.30",
     "typescript": "^7.0.2",
     "vite-plus": "^1.7.0",
     "wrangler": "^4.165.0"
+  },
+  "peerDependencies": {
+    "better-auth": "^1.7.30"
   }
 }

@@ -110,6 +110,9 @@ async function buildDesiredGrants(
   return [...desired.values()];
 }
 
+const field = (index: number) => `json_extract(value, '$[${index}]')`;
+
+/** Records a grant diff as at most two set-based statements, however many grants change. */
 function planGrantChanges(
   plan: RequestPlan,
   existing: readonly SCIMProjectionGrant[],
@@ -118,33 +121,36 @@ function planGrantChanges(
   const table = q(plan.store.tables.projectionGrant);
   const desiredKeys = new Set(desired.map(grantIdentity));
   const existingKeys = new Set(existing.map(grantIdentity));
-  for (const grant of existing) {
-    if (desiredKeys.has(grantIdentity(grant))) continue;
+  const removed = existing.filter((grant) => !desiredKeys.has(grantIdentity(grant)));
+  const added = desired.filter((grant) => !existingKeys.has(grantIdentity(grant)));
+  if (removed.length > 0) {
     plan.add(
       plan.prepare(
-        `DELETE FROM ${table} WHERE scim_user_id = ? AND source_kind = ? AND source_id = ? AND role = ?`,
-        grant.scimUserId,
-        grant.sourceKind,
-        grant.sourceId,
-        grant.role,
+        `DELETE FROM ${table} WHERE (scim_user_id, source_kind, source_id, role) IN (SELECT ${[0, 1, 2, 3].map(field).join(', ')} FROM json_each(?))`,
+        JSON.stringify(
+          removed.map((grant) => [grant.scimUserId, grant.sourceKind, grant.sourceId, grant.role]),
+        ),
       ),
     );
   }
-  for (const grant of desired) {
-    if (existingKeys.has(grantIdentity(grant))) continue;
+  if (added.length > 0) {
     plan.add(
       plan.prepare(
-        `INSERT INTO ${table} (scim_user_id, source_kind, source_id, role, connection_id, provisioning_domain_id, user_id, source_value, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        grant.scimUserId,
-        grant.sourceKind,
-        grant.sourceId,
-        grant.role,
-        grant.connectionId,
-        grant.provisioningDomainId,
-        grant.userId,
-        grant.sourceValue,
+        `INSERT INTO ${table} (scim_user_id, source_kind, source_id, role, connection_id, provisioning_domain_id, user_id, source_value, created_at, updated_at) SELECT ${[0, 1, 2, 3, 4, 5, 6, 7].map(field).join(', ')}, ?, ? FROM json_each(?)`,
         plan.timestamp,
         plan.timestamp,
+        JSON.stringify(
+          added.map((grant) => [
+            grant.scimUserId,
+            grant.sourceKind,
+            grant.sourceId,
+            grant.role,
+            grant.connectionId,
+            grant.provisioningDomainId,
+            grant.userId,
+            grant.sourceValue,
+          ]),
+        ),
       ),
     );
   }

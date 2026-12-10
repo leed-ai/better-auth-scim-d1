@@ -4,6 +4,8 @@ import type { BetterAuthPlugin } from 'better-auth';
 
 import type { SCIMOptions } from './configuration.ts';
 import { createSCIMConnectionMiddleware } from './connection-authentication.ts';
+import { createGroupEndpoints } from './group-endpoints.ts';
+import { createManagedDecommissionEndpoint } from './managed-decommission.ts';
 import { createManagedConnectionReadEndpoints } from './managed-connection-endpoints.ts';
 import { createManagedCredentialEndpoints } from './managed-credential-endpoints.ts';
 import {
@@ -12,6 +14,7 @@ import {
 } from './managed-credentials.ts';
 import { validateSCIMOptions } from './options-validation.ts';
 import type { SCIMD1Store } from './request-plan.ts';
+import { createReconciliationEndpoints } from './reconciliation-endpoints.ts';
 import { normalizeSCIMRequest, restoreSCIMResponse, scimErrorAfterHook } from './request-normalization.ts';
 import { resolveSCIMD1TableNames } from './tables.ts';
 import { createUserReadEndpoints } from './user-read-endpoints.ts';
@@ -48,6 +51,11 @@ function createPlugin(options: SCIMOptions) {
     endpoints: {
       ...createUserWriteEndpoints(runtime, middleware),
       ...createUserReadEndpoints(runtime, middleware),
+      ...createGroupEndpoints(runtime, middleware),
+      ...createReconciliationEndpoints(runtime),
+      decommissionSCIMManagedConnection: createManagedDecommissionEndpoint(runtime, () => {
+        requireManagedOptions();
+      }),
       ...createManagedCredentialEndpoints(store, requireManagedOptions),
       ...createManagedConnectionReadEndpoints(store, () => {
         requireManagedOptions();

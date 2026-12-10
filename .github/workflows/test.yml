@@ -50,17 +50,52 @@ jobs:
           bunx turbo run test --filter=@leed-ai/better-auth-scim-d1-repo-tools
           -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --passWithNoTests
 
+  # The open-source SCIM conformance tester (scim2-tester, through scim2-cli and uvx) against the
+  # example Worker under `wrangler dev` with a fresh local D1 database. Nothing is deployed.
+  conformance:
+    name: conformance (scim2-tester)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          cache-key: conformance
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Build the plugin
+        run: bunx turbo run build --filter=@leed-ai/better-auth-scim-d1
+
+      - name: Run scim2-tester against the example Worker
+        working-directory: examples/workers
+        env:
+          SCIM_CONFORMANCE_REPORT: ${{ runner.temp }}/scim-conformance.jsonl
+        run: bun run test:conformance:local
+
+      - name: Keep the tester's report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scim-conformance-report
+          path: ${{ runner.temp }}/scim-conformance.jsonl
+          if-no-files-found: ignore
+
   # A single required check for branch protection that does not change when the shard count does.
   tests-passed:
     name: tests passed
     if: always()
-    needs: [unit]
+    needs: [unit, conformance]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Every shard passed
         env:
           UNIT: ${{ needs.unit.result }}
+          CONFORMANCE: ${{ needs.conformance.result }}
         run: |
-          echo "unit shards: $UNIT"
-          [[ "$UNIT" == success ]]
+          echo "unit shards: $UNIT, conformance: $CONFORMANCE"
+          [[ "$UNIT" == success && "$CONFORMANCE" == success ]]

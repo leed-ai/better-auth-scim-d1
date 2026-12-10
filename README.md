@@ -174,7 +174,8 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 
 - **Filters:** `eq`, `ne`, `co`, `sw`, `ew`, `pr`, `and`, `or`, `not (...)` and parentheses, on `id`, `userName`, `externalId`, `displayName`, `emails.value` and `emails[type eq "work"].value` for Users, and `id`, `displayName`, `externalId` for Groups. `userName`, `displayName` and emails compare case-insensitively.
 - **PATCH:** paths, value filters (`emails[type eq "work"].value`, `members[value eq "..."]`), pathless operations, and Microsoft Entra's request forms: capitalized ops, string booleans, the flat Enterprise User keys and, with `compatibility.microsoftEntra.acceptLegacyGroupSchema`, the classic Group schema marker. Okta's PUT and PATCH flows are covered by its recorded test fixtures.
-- **Not supported**, and advertised as such: bulk, sorting, ETags, password changes, `/Me`.
+- **Search:** `POST /Users/.search` and `POST /Groups/.search` take the same filter, pagination and attribute selection as `GET`.
+- **Not supported**, and advertised as such: bulk, sorting, ETags, password changes, `/Me` and root-level search (`/Bulk`, `/Me` and `/.search` answer 501). An unknown path answers a SCIM 404, and a method an endpoint does not serve a SCIM 405 with `Allow`.
 - **Deactivation and deletion:** `active: false` or `DELETE` never deletes the Better Auth user. When a user has no active SCIM source left, its sessions are deleted in the same batch, and `identity.reconcileUser` and `projection.reconcileUser` get the new state.
 
 ## Hooks
@@ -296,7 +297,7 @@ Pending work is processed one page (`maxInlineProjectionUsers` users) per batch,
 | [`packages/better-auth-scim-d1`](packages/better-auth-scim-d1) | `@leed-ai/better-auth-scim-d1`, the published plugin.                                                                     |
 | [`examples/workers`](examples/workers)                         | The example above as a Worker with a D1 binding, the target for vendor SCIM validators. Built in CI, never deployed here. |
 
-Running Okta's SCIM test suite and Microsoft's SCIM Validator against the example is described in [docs/VALIDATION.md](docs/VALIDATION.md).
+[docs/VALIDATION.md](docs/VALIDATION.md) describes the conformance run CI does with scim2-tester, `bun run validate:serve` for Microsoft's SCIM Validator and Okta's SCIM test suite, and capturing Entra traffic as fixtures.
 
 ## Upstream and license
 

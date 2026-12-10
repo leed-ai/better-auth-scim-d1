@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vite-plus/test';
 
@@ -21,7 +22,11 @@ function exampleEnv(): Env {
 }
 
 const call = async (path: string, init: RequestInit = {}): Promise<Response> =>
-  await worker.fetch(new Request(`https://scim.example.com${path}`, init), exampleEnv());
+  await worker.fetch(
+    new Request(`https://scim.example.com${path}`, init),
+    exampleEnv(),
+    createExecutionContext(),
+  );
 
 const admin = async (path: string, body: Record<string, unknown>) =>
   await call(path, {

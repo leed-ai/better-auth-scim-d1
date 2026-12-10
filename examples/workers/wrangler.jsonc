@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Example deployment. CI builds it with `wrangler deploy --dry-run`; nothing here deploys it.
+  "name": "better-auth-scim-d1-example",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // The database the plugin and Better Auth share. Locally (wrangler dev, tests) this is a local
+  // D1 database; to deploy, create one with `wrangler d1 create` and put its id here.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "better-auth-scim-d1-example",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}

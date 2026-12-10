@@ -1,0 +1,32 @@
+{
+  "name": "@leed-ai/better-auth-scim-d1-repo-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Repository checks and release scripts: dependency policy, SPDX headers, workflow policy, upstream tracking, packing and npm publishing.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./vite-presets": "./src/vite-presets.ts"
+  },
+  "scripts": {
+    "check": "vp check",
+    "test": "vp test"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.8.5",
+    "@types/node": "^26.6.6",
+    "fast-check": "^4.10.3",
+    "vite-plus": "^1.7.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@cloudflare/vitest-plugin": "^1",
+    "vite-plus": "^1"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/vitest-plugin": {
+      "optional": true
+    }
+  }
+}

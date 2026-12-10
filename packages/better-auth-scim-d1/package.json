@@ -1,0 +1,62 @@
+{
+  "name": "@leed-ai/better-auth-scim-d1",
+  "version": "0.0.0",
+  "description": "SCIM 2.0 provisioning for Better Auth on Cloudflare D1: a fork of @better-auth/scim that commits each request in one atomic D1 batch.",
+  "keywords": [
+    "better-auth",
+    "cloudflare-d1",
+    "cloudflare-workers",
+    "provisioning",
+    "scim",
+    "scim2"
+  ],
+  "homepage": "https://github.com/leed-ai/better-auth-scim-d1/tree/main/packages/better-auth-scim-d1#readme",
+  "bugs": {
+    "url": "https://github.com/leed-ai/better-auth-scim-d1/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leed-ai/better-auth-scim-d1.git",
+    "directory": "packages/better-auth-scim-d1"
+  },
+  "files": [
+    "dist",
+    "src",
+    "NOTICE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/scim-d1.ts",
+      "types": "./dist/scim-d1.d.ts",
+      "default": "./dist/scim-d1.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "vp pack",
+    "check": "vp check",
+    "test": "vp test"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.8.5",
+    "@cloudflare/workers-types": "^5.20261120.1",
+    "@leed-ai/better-auth-scim-d1-repo-tools": "workspace:*",
+    "better-auth": "^1.7.30",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.7.0",
+    "wrangler": "^4.165.0"
+  },
+  "peerDependencies": {
+    "better-auth": "^1.7.30"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

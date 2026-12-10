@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  // The test Worker the package's tests run in (workerd, through @cloudflare/vitest-plugin). Never
+  // deployed: it exists to give the tests a real local D1 database.
+  "name": "better-auth-scim-d1-test",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "better-auth-scim-d1-test",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}

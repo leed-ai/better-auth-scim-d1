@@ -1,0 +1,49 @@
+name: Bug report
+description: Something behaves differently from the SCIM 2.0 RFCs, Better Auth or the docs.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Security problems go through private reporting, not here. Thanks for taking the time to report a bug.
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      description: e.g. `@leed-ai/better-auth-scim-d1@0.3.1`, or a commit on main.
+    validations:
+      required: true
+  - type: input
+    id: better-auth
+    attributes:
+      label: better-auth version
+      description: The `better-auth` version your application installs.
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: SCIM client
+      options:
+        [Okta, Microsoft Entra ID, Another identity provider, A test tool or script, Not client-specific]
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of SCIM requests that shows the problem. Redact bearer tokens and personal data.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Requests and responses
+      description: The SCIM request bodies and the responses, with tokens and personal data removed.
+      render: text

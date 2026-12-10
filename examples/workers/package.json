@@ -1,0 +1,25 @@
+{
+  "name": "@leed-ai/better-auth-scim-d1-example-workers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Worker with a D1 binding that serves the SCIM plugin, the target for vendor SCIM validators. Built in CI, never deployed from this repository.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "check": "vp check",
+    "dev": "wrangler dev",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@leed-ai/better-auth-scim-d1": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.8.5",
+    "@cloudflare/workers-types": "^5.20261120.1",
+    "@leed-ai/better-auth-scim-d1-repo-tools": "workspace:*",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.7.0",
+    "wrangler": "^4.165.0"
+  }
+}

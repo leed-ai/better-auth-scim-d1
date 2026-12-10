@@ -16,8 +16,8 @@ function idx(table: string, name: string, columns: string, unique = false): stri
   return `CREATE ${unique ? 'UNIQUE ' : ''}INDEX ${q(`${table}_${name}`)} ON ${q(table)} (${columns});`;
 }
 
-function createStatements(t: SCIMD1TableNames, userTable: string, userId: string): string[] {
-  const user = `${q(userTable)} (${q(userId)}) ON DELETE CASCADE`;
+/** The first migration: the schema of 0.0.1. */
+function initialStatements(t: SCIMD1TableNames, user: string): string[] {
   return [
     `CREATE TABLE ${q(t.connection)} (id TEXT PRIMARY KEY NOT NULL, provisioning_domain_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reconciling', 'complete')), revision INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, decommissioned_at TEXT, decommission_completed_at TEXT, decommission_cursor_user_id TEXT, decommission_reconciled_user_count INTEGER NOT NULL DEFAULT 0, decommission_batch_count INTEGER NOT NULL DEFAULT 0, decommission_lease_id TEXT, decommission_lease_expires_at TEXT);`,
     `CREATE TABLE ${q(t.managedConnection)} (id TEXT PRIMARY KEY NOT NULL, creation_request_id TEXT NOT NULL UNIQUE, provisioning_domain_id TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('active', 'decommissioning', 'decommissioned')), revision INTEGER NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL, decommission_started_at TEXT, decommission_started_by TEXT, decommissioned_at TEXT, decommissioned_by TEXT);`,
@@ -47,25 +47,68 @@ function createStatements(t: SCIMD1TableNames, userTable: string, userId: string
   ];
 }
 
-/** The schema's statements, one per array element, in the order they must run. */
-export function generateSCIMD1MigrationStatements(options: SCIMD1MigrationOptions = {}): string[] {
+/** The second migration: pending projection work left by requests that touch many users. */
+function pendingProjectionStatements(t: SCIMD1TableNames, user: string): string[] {
+  return [
+    `CREATE TABLE ${q(t.projectionPending)} (provisioning_domain_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES ${user}, created_at TEXT NOT NULL, lease_id TEXT, lease_expires_at TEXT, PRIMARY KEY (provisioning_domain_id, user_id));`,
+    idx(t.projectionPending, 'lease', 'lease_id'),
+  ];
+}
+
+/** One migration file: its name, as the shipped file is named without `.sql`, and its statements. */
+export interface SCIMD1MigrationFile {
+  readonly name: string;
+  readonly statements: readonly string[];
+  readonly sql: string;
+}
+
+const PACKAGE = '-- SCIM 2.0 provisioning for Better Auth on Cloudflare D1 (@leed-ai/better-auth-scim-d1).';
+
+const MIGRATIONS = [
+  {
+    name: '0001_scim_d1',
+    header: [PACKAGE, '-- Apply after Better Auth has created its own tables.'],
+    statements: initialStatements,
+  },
+  {
+    name: '0002_scim_d1_projection_pending',
+    header: [
+      PACKAGE,
+      '-- Pending projection work for requests that touch many users. Apply after 0001_scim_d1.',
+    ],
+    statements: pendingProjectionStatements,
+  },
+] as const;
+
+const HEADER = MIGRATIONS[0].header;
+
+const fileOf = (statements: readonly string[], header: readonly string[]) =>
+  `${[...header, ...statements].join('\n')}\n`;
+
+/**
+ * The plugin's schema as the migration files the package ships in `migrations/`, in the order they
+ * apply, one per schema change. Generate them when you rename tables or when Better Auth's user
+ * table is not `user`, and apply the ones your database does not have yet.
+ */
+export function generateSCIMD1Migrations(options: SCIMD1MigrationOptions = {}): SCIMD1MigrationFile[] {
   const tables = resolveSCIMD1TableNames(options.tables);
-  return createStatements(
-    tables,
-    options.betterAuthUser?.table ?? 'user',
-    options.betterAuthUser?.id ?? 'id',
-  );
+  const user = `${q(options.betterAuthUser?.table ?? 'user')} (${q(options.betterAuthUser?.id ?? 'id')}) ON DELETE CASCADE`;
+  return MIGRATIONS.map(({ name, header, statements }) => {
+    const generated = statements(tables, user);
+    return { name, statements: generated, sql: fileOf(generated, header) };
+  });
+}
+
+/** Every statement of the current schema, one per array element, in the order they must run. */
+export function generateSCIMD1MigrationStatements(options: SCIMD1MigrationOptions = {}): string[] {
+  return generateSCIMD1Migrations(options).flatMap((file) => file.statements);
 }
 
 /**
- * The plugin's schema as one SQL migration file for `wrangler d1 migrations`. The package ships the
- * default as `migrations/0001_scim_d1.sql`; generate your own when you rename tables or when Better
- * Auth's user table is not `user`.
+ * The complete current schema as one SQL file, for a database that has none of the plugin's tables
+ * yet. A database created from an earlier schema applies the later files of
+ * {@link generateSCIMD1Migrations} instead.
  */
 export function generateSCIMD1Migration(options: SCIMD1MigrationOptions = {}): string {
-  const header = [
-    '-- SCIM 2.0 provisioning for Better Auth on Cloudflare D1 (@leed-ai/better-auth-scim-d1).',
-    '-- Apply after Better Auth has created its own tables.',
-  ];
-  return `${[...header, ...generateSCIMD1MigrationStatements(options)].join('\n')}\n`;
+  return fileOf(generateSCIMD1MigrationStatements(options), HEADER);
 }

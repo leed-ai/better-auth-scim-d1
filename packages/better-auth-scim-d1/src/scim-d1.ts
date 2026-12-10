@@ -132,4 +132,5 @@ export type {
   SCIMManagedCredentialStatus,
 } from './managed-connection-store.ts';
 export { SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT } from './managed-connection-store.ts';
+export type { SCIMPendingProjectionResult } from './pending-projection.ts';
 export type { SCIMCanonicalUser } from './user-resource-types.ts';

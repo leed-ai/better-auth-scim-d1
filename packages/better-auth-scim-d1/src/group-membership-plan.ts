@@ -3,6 +3,7 @@ import { planActiveConnectionFence } from './connection-binding.ts';
 import { findMemberUserIds } from './group-store.ts';
 import { IdentityGraph } from './identity-graph.ts';
 import { planUserReconciliation } from './identity-plan.ts';
+import { planPendingProjection, splitProjectionUsers } from './pending-projection.ts';
 import { RequestPlan } from './request-plan.ts';
 import type { SCIMRequestContext } from './scim-runtime.ts';
 import { planSubjectLocks } from './subject-plan.ts';
@@ -28,7 +29,8 @@ export function startGroupPlan(context: SCIMRequestContext): RequestPlan {
 /**
  * Records the reconciliation of every Better Auth user whose SCIM Users' Group memberships or Group
  * sources the request changed: their subjects are locked together, then each user's projection in
- * the connection's provisioning domain is recomputed from the graph.
+ * the connection's provisioning domain is recomputed from the graph. Past `maxInlineProjectionUsers`,
+ * the remaining users are recorded as pending projection work in the same batch instead.
  */
 export async function planMembershipReconciliation(
   context: SCIMRequestContext,
@@ -46,11 +48,13 @@ export async function planMembershipReconciliation(
     ),
   ].toSorted();
   planSubjectLocks(plan, graph, userIds);
-  for (const userId of userIds) {
+  const { inline, deferred } = splitProjectionUsers(context.options, userIds);
+  for (const userId of inline) {
     await planUserReconciliation(context.options, context.auth, plan, graph, {
       userId,
       provisioningDomainIds: [context.connection.provisioningDomainId],
       identity: false,
     });
   }
+  planPendingProjection(context.options, plan, context.connection.provisioningDomainId, deferred);
 }

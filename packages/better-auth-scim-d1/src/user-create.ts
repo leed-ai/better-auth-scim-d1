@@ -115,6 +115,6 @@ export async function createSCIMUserResource(
     await plan.commit();
     return { plan, scimUser };
   });
-  await committed.plan.runAfterCommit();
+  await committed.plan.runAfterCommit(context.auth.logger);
   return committed.scimUser;
 }

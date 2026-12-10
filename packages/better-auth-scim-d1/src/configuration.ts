@@ -176,6 +176,23 @@ export interface SCIMOptions {
   identity?: SCIMIdentity;
   /** Optional application or tenancy projection. No projection grants access. */
   projection?: SCIMProjection;
+  /**
+   * The most Better Auth users one request recomputes the projection of in its own batch. A Group
+   * change that affects more commits its SCIM change and the projection of the first this many users
+   * (in user id order), records the rest as pending projection work in the same batch, and answers
+   * the identity provider at once. Pending work is processed one page of this many users per batch,
+   * by `processPendingSCIMProjection` or by later SCIM requests for the provisioning domain. An
+   * integer from 1 through 1000; defaults to 50.
+   */
+  maxInlineProjectionUsers?: number;
+  /**
+   * Called after a request commits when it left projection work pending for a provisioning domain,
+   * so the application can drive `processPendingSCIMProjection` (from a queue, a workflow or a
+   * scheduled job) until it reports nothing more. A failure is logged and never changes the SCIM
+   * response; the pending work stays recorded. Without this option, each later SCIM request of the
+   * provisioning domain processes one page before it runs.
+   */
+  scheduleProjection?(input: { provisioningDomainId: string }): void | Promise<void>;
   /** Narrow ingress compatibility for documented provider request shapes. */
   compatibility?: SCIMCompatibilityOptions;
 }

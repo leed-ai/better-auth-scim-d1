@@ -23,6 +23,13 @@ export function validateSCIMOptions(options: SCIMOptions): void {
     throw new BetterAuthError('The scim plugin requires a D1Database binding as database.');
   }
   resolveSCIMD1TableNames(options.tables);
+  const maxInline = options.maxInlineProjectionUsers;
+  if (maxInline !== undefined && (!Number.isInteger(maxInline) || maxInline < 1 || maxInline > 1000)) {
+    throw new BetterAuthError('SCIM maxInlineProjectionUsers must be an integer between 1 and 1000.');
+  }
+  if (options.scheduleProjection !== undefined && typeof options.scheduleProjection !== 'function') {
+    throw new BetterAuthError('SCIM scheduleProjection must be a function.');
+  }
   const connections = options.connections ?? [];
   const authenticationProvided = options.authentication !== undefined;
   const managedConnectionsProvided = options.managedConnections !== undefined;

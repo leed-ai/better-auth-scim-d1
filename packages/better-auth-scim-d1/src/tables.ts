@@ -24,6 +24,8 @@ export interface SCIMD1TableNames {
   readonly projectionGrant: string;
   /** Assertions a request's batch checks before it writes; always empty between requests. */
   readonly requestGuard: string;
+  /** Better Auth users whose projection a request left to be recomputed later, per provisioning domain. */
+  readonly projectionPending: string;
 }
 
 /** The table names the shipped migration creates. */
@@ -39,6 +41,7 @@ export const DEFAULT_SCIM_D1_TABLE_NAMES: SCIMD1TableNames = {
   groupMember: 'scim_group_member',
   projectionGrant: 'scim_projection_grant',
   requestGuard: 'scim_request_guard',
+  projectionPending: 'scim_projection_pending',
 };
 
 const TABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;

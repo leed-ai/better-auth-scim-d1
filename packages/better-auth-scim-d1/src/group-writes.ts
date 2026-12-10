@@ -91,7 +91,7 @@ export async function commitGroupState(
   for (const id of removed) graph.setMembership(updated.id, id, false);
   await planMembershipReconciliation(context, plan, graph, owners, [...affected, ...added, ...removed]);
   await plan.commit();
-  await plan.runAfterCommit();
+  await plan.runAfterCommit(context.auth.logger);
   return updated;
 }
 
@@ -127,7 +127,7 @@ export async function createSCIMGroupResource(
     for (const id of state.memberIds) graph.setMembership(group.id, id, true);
     await planMembershipReconciliation(context, plan, graph, owners, state.memberIds);
     await plan.commit();
-    await plan.runAfterCommit();
+    await plan.runAfterCommit(context.auth.logger);
     return group;
   });
 }
@@ -158,6 +158,6 @@ export async function deleteSCIMGroupResource(context: SCIMRequestContext, group
     graph.removeGroup(snapshot.group.id);
     await planMembershipReconciliation(context, plan, graph, owners, snapshot.memberIds);
     await plan.commit();
-    await plan.runAfterCommit();
+    await plan.runAfterCommit(context.auth.logger);
   });
 }

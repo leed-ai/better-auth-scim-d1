@@ -35,7 +35,7 @@ export async function replaceSCIMUserResource(
     await plan.commit();
     return { plan, scimUser: updated };
   });
-  await committed.plan.runAfterCommit();
+  await committed.plan.runAfterCommit(context.auth.logger);
   return committed.scimUser;
 }
 
@@ -53,7 +53,7 @@ export async function patchSCIMUserResource(
     await plan.commit();
     return { plan, scimUser: updated };
   });
-  await committed.plan?.runAfterCommit();
+  await committed.plan?.runAfterCommit(context.auth.logger);
   return committed.scimUser;
 }
 
@@ -92,5 +92,5 @@ export async function deleteSCIMUserResource(context: SCIMRequestContext, scimUs
     await plan.commit();
     return plan;
   });
-  await committed.runAfterCommit();
+  await committed.runAfterCommit(context.auth.logger);
 }

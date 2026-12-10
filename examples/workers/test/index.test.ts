@@ -3,9 +3,11 @@ import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import shippedMigration from '../../../packages/better-auth-scim-d1/migrations/0001_scim_d1.sql?raw';
+import shippedPendingMigration from '../../../packages/better-auth-scim-d1/migrations/0002_scim_d1_projection_pending.sql?raw';
 import betterAuthMigration from '../migrations/0001_better_auth.sql?raw';
 import scimMigration from '../migrations/0002_scim_d1.sql?raw';
 import appMigration from '../migrations/0003_example_app.sql?raw';
+import pendingMigration from '../migrations/0004_scim_d1_projection_pending.sql?raw';
 import worker, { type Env } from '../src/index.ts';
 
 function isExampleEnv(value: unknown): value is Env {
@@ -49,12 +51,14 @@ beforeAll(async () => {
     ...statements(betterAuthMigration),
     ...statements(scimMigration),
     ...statements(appMigration),
+    ...statements(pendingMigration),
   ]);
 });
 
 describe('example Worker', () => {
-  it('ships the plugin migration unchanged and answers health checks', async () => {
+  it('ships the plugin migrations unchanged and answers health checks', async () => {
     expect(scimMigration).toBe(shippedMigration);
+    expect(pendingMigration).toBe(shippedPendingMigration);
     expect(await (await call('/health')).json()).toEqual({ database: true });
   });
 

@@ -158,6 +158,32 @@ await auth.api.revokeSCIMManagedCredential({
 
 `listSCIMManagedConnections`, `getSCIMManagedConnection`, `listSCIMManagedConnectionEvents` (the audit trail) and `decommissionSCIMManagedConnection` complete the set. `reconcileSCIMProjection` replays a provisioning domain's whole projection, and `processPendingSCIMProjection` processes its pending projection work (see [Large Group changes](#large-group-changes)); both are server-only too.
 
+### Rotating the credential hash key
+
+Managed tokens are stored only as HMAC-SHA-256 digests. `credentialHashSecret` is one key; to be able to replace it without every tenant issuing a new token, pass a key ring instead (exactly one of the two):
+
+```ts
+managedConnections: {
+  credentialHashKeys: {
+    currentVersion: 2,
+    keys: { '1': env.SCIM_HASH_KEY_1, '2': env.SCIM_HASH_KEY_2 }, // each at least 32 characters
+  },
+},
+```
+
+`credentialHashSecret: s` is the same as `credentialHashKeys: { currentVersion: 1, keys: { '1': s } }`, so moving from one to the other changes nothing stored. Properties of the ring other than `currentVersion` and `keys` are ignored, so a stored ring object can carry its own metadata.
+
+New and rotated tokens are always digested with the current key. A presented token is checked, in constant time, with the key its digest was made with; if that is not the current key, the digest is rewritten under the current key in the same request, by an update conditional on the digest that was read, so concurrent requests are safe. A token whose digest names a key version that is not in the ring is refused and left as it is.
+
+The key version is recorded in the existing `hash_version` column, so no migration is needed: `v1` means HMAC-SHA-256 with key version 1, which is what every digest made with `credentialHashSecret` is, and `v1:k<n>` means key version `n`. Digests made with key version 1 are still written as `v1`.
+
+To rotate:
+
+1. Add the new key to `keys` under the next version, leaving `currentVersion` alone, and deploy it everywhere. Every running instance must hold a key before any of them makes digests with it, or an instance without it refuses the tokens the others moved.
+2. Advance `currentVersion` to the new version and deploy. From now on each token moves to the new key on its next SCIM request. While that deploy rolls out, instances still on the old `currentVersion` move digests back to the old key; that is harmless and stops once every instance runs the new configuration.
+3. Watch `countSCIMManagedCredentialKeyVersions({ database: env.DB })`, which returns `{ keyVersion, credentials }` for every key version still used by an active, unexpired credential. Revoked, expired and decommissioned credentials never authenticate, so they do not hold a key.
+4. Once a version no longer appears there, remove its key from `keys`. A connection whose identity provider has not called since the rotation keeps the old version until it does; revoke or rotate its token if you cannot wait.
+
 ### 4. Point the identity provider at it
 
 The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https://app.example.com/api/auth/scim/v2`, with the connection's token as the bearer token.

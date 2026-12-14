@@ -3,7 +3,7 @@
 import { APIError } from 'better-auth/api';
 
 import type { SCIMScope } from './configuration.ts';
-import { parseManagedScopes, SCIM_MANAGED_HASH_VERSION } from './managed-credentials.ts';
+import { type ManagedTokenDigest, parseManagedScopes } from './managed-credentials.ts';
 import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
 import { quoteIdentifier as q } from './tables.ts';
 
@@ -253,7 +253,7 @@ export function planCredentialInsert(
   input: {
     connectionId: string;
     credentialId: string;
-    tokenDigest: string;
+    digest: ManagedTokenDigest;
     slotIndex: number;
     scopes: readonly string[];
     expiresAt: Date;
@@ -265,8 +265,8 @@ export function planCredentialInsert(
       `INSERT INTO ${q(plan.store.tables.managedCredential)} (id, connection_id, token_digest, hash_version, active_slot_key, status, scopes, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
       input.credentialId,
       input.connectionId,
-      input.tokenDigest,
-      SCIM_MANAGED_HASH_VERSION,
+      input.digest.tokenDigest,
+      input.digest.hashVersion,
       activeSlotKey(input.connectionId, input.slotIndex),
       JSON.stringify(input.scopes),
       input.expiresAt.toISOString(),

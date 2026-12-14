@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/managed-connections.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
-import { createHMAC } from '@better-auth/utils/hmac';
 import { APIError } from 'better-auth/api';
 import { generateRandomString } from 'better-auth/crypto';
 import * as z from 'zod';
 
 import type { SCIMManagedConnectionOptions, SCIMPrincipal, SCIMScope } from './configuration.ts';
+import {
+  formatManagedHashVersion,
+  parseManagedHashVersion,
+  type ResolvedCredentialHashKeys,
+  resolveCredentialHashKeys,
+  signManagedToken,
+  verifyManagedTokenDigest,
+} from './credential-hash-keys.ts';
 import type { SCIMD1Store } from './request-plan.ts';
 import { quoteIdentifier as q } from './tables.ts';
 
 export const SCIM_MANAGED_CONNECTION_ID_PREFIX = 'ba_scim_connection_';
 export const SCIM_MANAGED_CREDENTIAL_ID_PREFIX = 'ba_scim_credential_';
-export const SCIM_MANAGED_HASH_VERSION = 'v1';
 
 const SCIM_MANAGED_DEFAULT_MAX_ACTIVE_CREDENTIALS = 5;
 const SCIM_MANAGED_DEFAULT_LAST_USED_WRITE_INTERVAL_SECONDS = 300;
@@ -27,7 +33,7 @@ export const scimScopeSchema = z.enum([
 
 /** Managed connection options with their defaults applied. */
 export interface ResolvedManagedConnectionOptions {
-  readonly credentialHashSecret: string;
+  readonly credentialHashKeys: ResolvedCredentialHashKeys;
   readonly maxActiveCredentials: number;
   readonly lastUsedWriteIntervalSeconds: number;
 }
@@ -36,7 +42,7 @@ export function resolveManagedConnectionOptions(
   options: SCIMManagedConnectionOptions,
 ): ResolvedManagedConnectionOptions {
   return {
-    credentialHashSecret: options.credentialHashSecret,
+    credentialHashKeys: resolveCredentialHashKeys(options),
     maxActiveCredentials: options.maxActiveCredentials ?? SCIM_MANAGED_DEFAULT_MAX_ACTIVE_CREDENTIALS,
     lastUsedWriteIntervalSeconds:
       options.lastUsedWriteIntervalSeconds ?? SCIM_MANAGED_DEFAULT_LAST_USED_WRITE_INTERVAL_SECONDS,
@@ -54,12 +60,24 @@ export function createManagedToken(credentialId: string): string {
   return `${credentialId}.${secret}`;
 }
 
-/** The HMAC-SHA-256 digest a token is stored as. */
+/** A token's digest under the current key, and the `hash_version` that records that key. */
+export interface ManagedTokenDigest {
+  readonly tokenDigest: string;
+  readonly hashVersion: string;
+}
+
+/** The HMAC-SHA-256 digest a token is stored as, always made with the current key. */
 export async function digestManagedToken(
   token: string,
   options: ResolvedManagedConnectionOptions,
-): Promise<string> {
-  return await createHMAC('SHA-256', 'base64urlnopad').sign(options.credentialHashSecret, token);
+): Promise<ManagedTokenDigest> {
+  const { currentVersion, keys } = options.credentialHashKeys;
+  const key = keys.get(currentVersion);
+  if (key === undefined) throw new Error('SCIM managed credential hash key ring has no current key');
+  return {
+    tokenDigest: await signManagedToken(key, token),
+    hashVersion: formatManagedHashVersion(currentVersion),
+  };
 }
 
 /** Parses a stored scope policy; a corrupt policy is a server error, never a grant. */
@@ -103,10 +121,36 @@ interface VerifiedCredentialRow {
 }
 
 /**
+ * Rewrites a genuine token's digest under the current key. The update is conditional on the digest
+ * and version that were read, so of concurrent requests at most one rewrites, and a digest another
+ * request already changed is left alone. Its failure never changes the outcome; the next use of
+ * the token tries again.
+ */
+async function rehashManagedCredential(
+  store: SCIMD1Store,
+  token: string,
+  row: VerifiedCredentialRow,
+  options: ResolvedManagedConnectionOptions,
+): Promise<void> {
+  try {
+    const { tokenDigest, hashVersion } = await digestManagedToken(token, options);
+    await store.database
+      .prepare(
+        `UPDATE ${q(store.tables.managedCredential)} SET token_digest = ?, hash_version = ? WHERE id = ? AND token_digest = ? AND hash_version = ?`,
+      )
+      .bind(tokenDigest, hashVersion, row.id, row.token_digest, row.hash_version)
+      .run();
+  } catch {
+    // Moving a digest to the current key is maintenance and cannot change authorization.
+  }
+}
+
+/**
  * Authenticates a managed bearer token: the credential must be active, unexpired, match its
- * digest, and belong to an active connection. Records when it was last used, at most once per
- * `lastUsedWriteIntervalSeconds`; that write is accounting, separate from any request's batch, and
- * its failure never changes the outcome.
+ * digest under the key version the digest records, and belong to an active connection. A digest
+ * made with an older key is rewritten under the current key. Records when it was last used, at
+ * most once per `lastUsedWriteIntervalSeconds`. Both writes are separate from any request's batch,
+ * and their failure never changes the outcome.
  */
 export async function verifyManagedSCIMBearerToken(
   store: SCIMD1Store,
@@ -124,20 +168,20 @@ export async function verifyManagedSCIMBearerToken(
     .bind(credentialId)
     .first<VerifiedCredentialRow>();
   const now = new Date();
-  if (
-    !row ||
-    row.hash_version !== SCIM_MANAGED_HASH_VERSION ||
-    row.status !== 'active' ||
-    new Date(row.expires_at).getTime() <= now.getTime()
-  ) {
+  if (!row || row.status !== 'active' || new Date(row.expires_at).getTime() <= now.getTime()) {
     return undefined;
   }
-  const validDigest = await createHMAC('SHA-256', 'base64urlnopad').verify(
-    options.credentialHashSecret,
-    token,
-    row.token_digest,
-  );
+  // The digest is checked with the key version it records; an unknown format or a version no
+  // longer in the ring refuses the token.
+  const keyVersion = parseManagedHashVersion(row.hash_version);
+  const key = keyVersion === undefined ? undefined : options.credentialHashKeys.keys.get(keyVersion);
+  if (keyVersion === undefined || key === undefined) return undefined;
+  const validDigest = await verifyManagedTokenDigest(key, token, row.token_digest);
   if (!validDigest || row.connection_status !== 'active') return undefined;
+
+  if (keyVersion !== options.credentialHashKeys.currentVersion) {
+    await rehashManagedCredential(store, token, row, options);
+  }
 
   const lastUsedAt = row.last_used_at === null ? null : new Date(row.last_used_at);
   const updateDue =

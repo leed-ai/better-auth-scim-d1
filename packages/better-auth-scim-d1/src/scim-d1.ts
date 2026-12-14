@@ -106,6 +106,8 @@ export type {
   SCIMCompatibilityOptions,
   SCIMConnection,
   SCIMConnectionOptions,
+  SCIMCredentialHashKeyRing,
+  SCIMCredentialHashOptions,
   SCIMManagedConnectionOptions,
   SCIMMicrosoftEntraCompatibilityOptions,
   SCIMOptions,
@@ -143,5 +145,10 @@ export type {
   SCIMManagedCredentialStatus,
 } from './managed-connection-store.ts';
 export { SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT } from './managed-connection-store.ts';
+export type {
+  SCIMManagedCredentialKeyVersionCount,
+  SCIMManagedCredentialKeyVersionSource,
+} from './managed-credential-key-usage.ts';
+export { countSCIMManagedCredentialKeyVersions } from './managed-credential-key-usage.ts';
 export type { SCIMPendingProjectionResult } from './pending-projection.ts';
 export type { SCIMCanonicalUser } from './user-resource-types.ts';

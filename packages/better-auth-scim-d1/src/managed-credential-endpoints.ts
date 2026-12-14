@@ -75,7 +75,7 @@ export function createManagedCredentialEndpoints(
         const connectionId = generateOpaqueIdentifier(SCIM_MANAGED_CONNECTION_ID_PREFIX);
         const credentialId = generateOpaqueIdentifier(SCIM_MANAGED_CREDENTIAL_ID_PREFIX);
         const token = createManagedToken(credentialId);
-        const tokenDigest = await digestManagedToken(token, options);
+        const digest = await digestManagedToken(token, options);
         const created = await runSCIMWrite(
           async () => {
             if (await findManagedConnectionByCreationRequestId(store, ctx.body.creationRequestId)) {
@@ -96,7 +96,7 @@ export function createManagedCredentialEndpoints(
               ...ctx.body,
               connectionId,
               credentialId,
-              tokenDigest,
+              digest,
               slotIndex: 0,
             });
             const event = { connectionId, actorId: ctx.body.actorId };
@@ -129,7 +129,7 @@ export function createManagedCredentialEndpoints(
         assertCredentialPolicy(ctx.body);
         const credentialId = generateOpaqueIdentifier(SCIM_MANAGED_CREDENTIAL_ID_PREFIX);
         const token = createManagedToken(credentialId);
-        const tokenDigest = await digestManagedToken(token, options);
+        const digest = await digestManagedToken(token, options);
         const rotatedAt = await runSCIMWrite(
           async () => {
             const connection = await findManagedConnection(
@@ -179,7 +179,7 @@ export function createManagedCredentialEndpoints(
               ...ctx.body,
               connectionId: connection.id,
               credentialId,
-              tokenDigest,
+              digest,
               slotIndex,
             });
             planManagedConnectionEvent(plan, {

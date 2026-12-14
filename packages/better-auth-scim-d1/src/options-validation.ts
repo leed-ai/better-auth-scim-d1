@@ -8,6 +8,7 @@ import {
   isValidSCIMConnectionIdentifier,
   isValidSCIMCredentialId,
 } from './connection-authentication.ts';
+import { credentialHashOptionsError } from './credential-hash-keys.ts';
 import { SCIM_MANAGED_CONNECTION_ID_PREFIX } from './managed-credentials.ts';
 import { resolveSCIMD1TableNames } from './tables.ts';
 
@@ -37,18 +38,15 @@ export function validateSCIMOptions(options: SCIMOptions): void {
   if (authenticationProvided && !hasBearerTokenVerifier) {
     throw new BetterAuthError('SCIM authentication requires a callable verifyBearerToken.');
   }
-  if (managedConnectionsProvided) {
-    if (
-      typeof options.managedConnections?.credentialHashSecret !== 'string' ||
-      options.managedConnections.credentialHashSecret.length < 32
-    ) {
-      throw new BetterAuthError('SCIM managed credentialHashSecret must contain at least 32 characters.');
-    }
-    const maxActiveCredentials = options.managedConnections.maxActiveCredentials ?? 5;
+  const { managedConnections } = options;
+  if (managedConnections !== undefined) {
+    const hashOptionsError = credentialHashOptionsError(managedConnections);
+    if (hashOptionsError !== undefined) throw new BetterAuthError(hashOptionsError);
+    const maxActiveCredentials = managedConnections.maxActiveCredentials ?? 5;
     if (!Number.isInteger(maxActiveCredentials) || maxActiveCredentials < 1 || maxActiveCredentials > 100) {
       throw new BetterAuthError('SCIM managed maxActiveCredentials must be an integer between 1 and 100.');
     }
-    const lastUsedWriteIntervalSeconds = options.managedConnections.lastUsedWriteIntervalSeconds ?? 300;
+    const lastUsedWriteIntervalSeconds = managedConnections.lastUsedWriteIntervalSeconds ?? 300;
     if (!Number.isInteger(lastUsedWriteIntervalSeconds) || lastUsedWriteIntervalSeconds < 0) {
       throw new BetterAuthError('SCIM managed lastUsedWriteIntervalSeconds must be a non-negative integer.');
     }

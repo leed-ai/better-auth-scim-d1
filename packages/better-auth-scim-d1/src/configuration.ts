@@ -119,13 +119,41 @@ export interface SCIMAuthenticationOptions {
   ): SCIMBearerTokenVerification | null | Promise<SCIMBearerTokenVerification | null>;
 }
 
-/** Configuration for the optional SCIM-owned connection catalog. */
-export interface SCIMManagedConnectionOptions {
+/**
+ * Versioned HMAC keys for managed credential digests. New digests use `currentVersion`; a stored
+ * digest is verified with the key version it records, and moved to `currentVersion` the next time
+ * its token is used. Properties other than `currentVersion` and `keys` are ignored.
+ */
+export interface SCIMCredentialHashKeyRing {
+  /** The key version new digests are made with. Must be a version present in `keys`. */
+  currentVersion: number;
   /**
-   * Independent HMAC secret used to digest managed bearer credentials.
-   * Must contain at least 32 characters.
+   * Keys by version: each property name is a positive integer (`"1"`, `"2"`, ...) and each key
+   * contains at least 32 characters. Remove a version only once no active credential uses it
+   * (see `countSCIMManagedCredentialKeyVersions`); a token whose digest names a missing version
+   * is refused.
    */
-  credentialHashSecret: string;
+  keys: Readonly<Record<string, string>>;
+}
+
+/** The HMAC key managed credentials are digested with: one secret, or a key ring. */
+export type SCIMCredentialHashOptions =
+  | {
+      /**
+       * Independent HMAC secret used to digest managed bearer credentials, the same as a key ring
+       * holding only this key at version 1. Must contain at least 32 characters.
+       */
+      credentialHashSecret: string;
+      credentialHashKeys?: never;
+    }
+  | {
+      /** Versioned HMAC keys used to digest managed bearer credentials. */
+      credentialHashKeys: SCIMCredentialHashKeyRing;
+      credentialHashSecret?: never;
+    };
+
+/** Configuration for the optional SCIM-owned connection catalog. */
+export type SCIMManagedConnectionOptions = SCIMCredentialHashOptions & {
   /**
    * Maximum number of unexpired, non-revoked credentials per connection.
    * Must be an integer from `1` through `100`. Defaults to `5`.
@@ -136,7 +164,7 @@ export interface SCIMManagedConnectionOptions {
    * Must be a nonnegative integer. Defaults to `300` seconds.
    */
   lastUsedWriteIntervalSeconds?: number;
-}
+};
 
 /** Durable lifecycle state for one persisted SCIM connection binding. */
 export type SCIMConnectionDecommissionStatus = 'active' | 'reconciling' | 'complete';

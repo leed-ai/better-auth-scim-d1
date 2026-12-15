@@ -7,7 +7,7 @@ import type {
   SCIMReconcileContext,
 } from './hook-types.ts';
 import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
-import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
+import { createSCIMError, runSCIMApplicationCallback, SCIM_ERROR_TYPES } from './scim-error.ts';
 import { keepSCIMSessions } from './session-revocation.ts';
 
 /** The read-only context hooks receive: statements can be prepared and read, never batched or executed here. */
@@ -70,15 +70,43 @@ export async function planHookStatements(
   plan.add(...statements);
 }
 
-function isSCIMHookRejection(value: unknown): value is SCIMHookRejection {
-  return typeof value === 'object' && value !== null && 'action' in value && value.action === 'reject';
+/** The statuses a hook rejection may answer with. */
+const SCIM_HOOK_REJECTION_STATUSES: ReadonlySet<unknown> = new Set([400, 403, 409]);
+
+/** A well-formed rejection: a string `detail`, an allowed `status` and a known `scimType`, when given. */
+export function isSCIMHookRejection(value: unknown): value is SCIMHookRejection {
+  if (typeof value !== 'object' || value === null) return false;
+  const { action, detail, status, scimType } = value as Partial<Record<keyof SCIMHookRejection, unknown>>;
+  return (
+    action === 'reject' &&
+    typeof detail === 'string' &&
+    (status === undefined || SCIM_HOOK_REJECTION_STATUSES.has(status)) &&
+    (scimType === undefined || SCIM_ERROR_TYPES.some((type) => type === scimType))
+  );
 }
 
-/** Answers a hook's `{ action: 'reject' }` as a SCIM error, `defaultStatus` unless it gives one; anything else passes. */
-export function throwSCIMHookRejection(result: unknown, defaultStatus: 400 | 403): void {
-  if (!isSCIMHookRejection(result)) return;
-  throw createSCIMError(result.status ?? defaultStatus, {
-    detail: result.detail,
-    ...(result.scimType ? { scimType: result.scimType } : {}),
+/** Throws the SCIM error a hook's rejection answers, `defaultStatus` unless it gives one. */
+export function throwSCIMHookRejection(rejection: SCIMHookRejection, defaultStatus: 400 | 403): never {
+  throw createSCIMError(rejection.status ?? defaultStatus, {
+    detail: rejection.detail,
+    ...(rejection.scimType ? { scimType: rejection.scimType } : {}),
   });
+}
+
+/**
+ * Answers a gate hook's decision. Nothing (and `{ action: 'allow' }`, when `allowAction` is set) lets
+ * the request proceed; a well-formed rejection answers its SCIM error. Anything else, a malformed
+ * rejection included, is a programming error in the host: it answers a SCIM 500 with `detail` and
+ * never lets the request through.
+ */
+export function answerSCIMHookDecision(
+  result: unknown,
+  options: { readonly defaultStatus: 400 | 403; readonly allowAction?: boolean; readonly detail: string },
+): void {
+  if (result === undefined) return;
+  if (options.allowAction && typeof result === 'object' && result !== null && 'action' in result) {
+    if (result.action === 'allow' && Object.keys(result).length === 1) return;
+  }
+  if (isSCIMHookRejection(result)) throwSCIMHookRejection(result, options.defaultStatus);
+  throw createSCIMError('INTERNAL_SERVER_ERROR', { detail: options.detail });
 }

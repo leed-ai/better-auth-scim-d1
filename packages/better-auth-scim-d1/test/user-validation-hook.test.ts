@@ -178,4 +178,76 @@ describe('identity.validateUser', () => {
     );
     expect((await persisted.scimUsers())[0]?.displayName).toBe('Barbara');
   });
+
+  it('keeps the user active and its sessions when it refuses a deactivation', async () => {
+    const instance = await createIdentityFixture({
+      identity: {
+        validateUser: ({ resource, previous }) =>
+          previous?.active === true && !resource.active
+            ? { action: 'reject', status: 409, detail: 'The last administrator stays active' }
+            : undefined,
+      },
+    });
+    const created = await instance.api.createSCIMUser({
+      body: { schemas: [USER_SCHEMA], userName: 'root@example.com' },
+      headers,
+    });
+    await seedSession(String((await persisted.users())[0]?.['id']), 'root-session');
+    await expectSCIMError(
+      instance.api.patchSCIMUser({ params: { userId: created.id }, body: patch('active', false), headers }),
+      409,
+    );
+    expect((await persisted.scimUsers())[0]?.active).toBe(true);
+    expect((await persisted.sessions()).map((session) => session['id'])).toEqual(['root-session']);
+  });
+
+  it('answers a SCIM 500 for an answer outside the contract, and writes nothing', async () => {
+    let answer: unknown;
+    const { api } = await createIdentityFixture({
+      identity: {
+        // A host programming error: the answers are deliberately outside the declared type.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        validateUser: () => answer as undefined,
+      },
+    });
+    for (const malformed of [
+      false,
+      { action: 'deny' },
+      { action: 'allow' },
+      { action: 'reject', detail: 'Teapot', status: 418 },
+      { action: 'reject', status: 400 },
+    ]) {
+      answer = malformed;
+      await expectSCIMError(
+        api.createSCIMUser({ body: { schemas: [USER_SCHEMA], userName: 'odd@example.com' }, headers }),
+        500,
+      );
+    }
+    expect(await persisted.scimUsers()).toEqual([]);
+  });
+});
+
+describe('identity.resolveUser answers', () => {
+  it('answers a SCIM 500 for an answer outside the contract instead of creating', async () => {
+    let answer: unknown;
+    const { api } = await createIdentityFixture({
+      identity: {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+        resolveUser: () => answer as { action: 'create' },
+      },
+    });
+    for (const malformed of [
+      { action: 'deny' },
+      { action: 'link', userId: '', profile: 'manage' },
+      { action: 'link', userId: 'someone', profile: 'sometimes' },
+      { action: 'reject', detail: 'Unauthorized', status: 401 },
+    ]) {
+      answer = malformed;
+      await expectSCIMError(
+        api.createSCIMUser({ body: { schemas: [USER_SCHEMA], userName: 'odd@example.com' }, headers }),
+        500,
+      );
+    }
+    expect(await persisted.users()).toEqual([]);
+  });
 });

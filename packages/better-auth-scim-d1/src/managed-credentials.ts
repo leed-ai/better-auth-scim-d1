@@ -145,18 +145,28 @@ async function rehashManagedCredential(
   }
 }
 
+/** A verified managed token, and the bookkeeping writes to make once the request is authorized. */
+export interface VerifiedManagedSCIMBearerToken {
+  readonly principal: SCIMPrincipal;
+  /**
+   * Rewrites a digest made with an older key under the current key, and records when the credential
+   * was last used, at most once per `lastUsedWriteIntervalSeconds`. Both writes are separate from any
+   * request's batch, and their failure never changes the outcome. The caller runs this only once the
+   * request has been authorized, so a refused request writes nothing.
+   */
+  readonly recordUse: () => Promise<void>;
+}
+
 /**
  * Authenticates a managed bearer token: the credential must be active, unexpired, match its
- * digest under the key version the digest records, and belong to an active connection. A digest
- * made with an older key is rewritten under the current key. Records when it was last used, at
- * most once per `lastUsedWriteIntervalSeconds`. Both writes are separate from any request's batch,
- * and their failure never changes the outcome.
+ * digest under the key version the digest records, and belong to an active connection. Reads only;
+ * the writes a use leads to are returned as `recordUse`.
  */
 export async function verifyManagedSCIMBearerToken(
   store: SCIMD1Store,
   token: string,
   options: ResolvedManagedConnectionOptions,
-): Promise<SCIMPrincipal | undefined> {
+): Promise<VerifiedManagedSCIMBearerToken | undefined> {
   const credentialId = parseManagedCredentialId(token);
   if (!credentialId) return undefined;
   const credentials = q(store.tables.managedCredential);
@@ -179,32 +189,36 @@ export async function verifyManagedSCIMBearerToken(
   const validDigest = await verifyManagedTokenDigest(key, token, row.token_digest);
   if (!validDigest || row.connection_status !== 'active') return undefined;
 
-  if (keyVersion !== options.credentialHashKeys.currentVersion) {
-    await rehashManagedCredential(store, token, row, options);
-  }
-
-  const lastUsedAt = row.last_used_at === null ? null : new Date(row.last_used_at);
-  const updateDue =
-    !lastUsedAt || lastUsedAt.getTime() + options.lastUsedWriteIntervalSeconds * 1_000 <= now.getTime();
-  if (updateDue) {
+  const recordUse = async () => {
+    if (keyVersion !== options.credentialHashKeys.currentVersion) {
+      await rehashManagedCredential(store, token, row, options);
+    }
+    const lastUsedAt = row.last_used_at === null ? null : new Date(row.last_used_at);
+    const usedAt = new Date();
+    const updateDue =
+      !lastUsedAt || lastUsedAt.getTime() + options.lastUsedWriteIntervalSeconds * 1_000 <= usedAt.getTime();
+    if (!updateDue) return;
     try {
       await store.database
         .prepare(
           `UPDATE ${credentials} SET last_used_at = ? WHERE id = ? AND status = 'active' AND last_used_at IS ?`,
         )
-        .bind(now.toISOString(), row.id, row.last_used_at)
+        .bind(usedAt.toISOString(), row.id, row.last_used_at)
         .run();
     } catch {
       // Last-used accounting is best effort and cannot change authorization.
     }
-  }
+  };
 
   return {
-    type: 'managed-bearer',
-    connectionId: row.connection_id,
-    provisioningDomainId: row.provisioning_domain_id,
-    credentialId,
-    scopes: parseManagedScopes(row.scopes),
-    expiresAt: new Date(row.expires_at),
+    principal: {
+      type: 'managed-bearer',
+      connectionId: row.connection_id,
+      provisioningDomainId: row.provisioning_domain_id,
+      credentialId,
+      scopes: parseManagedScopes(row.scopes),
+      expiresAt: new Date(row.expires_at),
+    },
+    recordUse,
   };
 }

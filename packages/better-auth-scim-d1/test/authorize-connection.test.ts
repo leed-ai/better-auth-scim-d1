@@ -77,6 +77,22 @@ describe('authorizeConnection', () => {
     expect(await (await send('/Users')).json()).toMatchObject({ status: '409', scimType: 'uniqueness' });
   });
 
+  it('refuses Group writes and both resource searches, which it sees as the GET they are rewritten to', async () => {
+    const { send, calls, setDecision } = await createAuthorizingInstance();
+    setDecision(() => ({ action: 'reject', detail: 'Suspended' }));
+    const group = { schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: 'Admins' };
+    expect((await send('/Groups', 'POST', group)).status).toBe(403);
+    const search = { schemas: ['urn:ietf:params:scim:api:messages:2.0:SearchRequest'] };
+    expect((await send('/Users/.search', 'POST', search)).status).toBe(403);
+    expect((await send('/Groups/.search', 'POST', search)).status).toBe(403);
+    expect(calls.map(({ request }) => `${request.method} ${request.path}`)).toEqual([
+      'POST /scim/v2/Groups',
+      'GET /scim/v2/Users',
+      'GET /scim/v2/Groups',
+    ]);
+    expect(await rows('scim_group')).toEqual([]);
+  });
+
   it('answers a SCIM 500 when the hook throws', async () => {
     const { send, setDecision } = await createAuthorizingInstance();
     setDecision(() => {

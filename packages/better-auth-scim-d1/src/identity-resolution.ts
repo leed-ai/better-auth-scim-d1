@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/identity.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
-import { createSCIMIdentityResolutionContext } from './hook-context.ts';
+import {
+  createSCIMIdentityResolutionContext,
+  isSCIMHookRejection,
+  throwSCIMHookRejection,
+} from './hook-context.ts';
 import type { SCIMIdentityResolution, SCIMIdentityResolutionInput } from './hook-types.ts';
 import type { RequestPlan } from './request-plan.ts';
 import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
@@ -24,19 +28,30 @@ async function askResolveUser(
   afterCommit: (() => Promise<void> | void)[],
 ): Promise<SCIMAcceptedResolution> {
   const identity = context.options.identity;
-  const resolution: SCIMIdentityResolution = (identity?.resolveUser
+  const resolution: unknown = identity?.resolveUser
     ? await runSCIMApplicationCallback(
         () => identity.resolveUser?.(input, createSCIMIdentityResolutionContext(context.store, afterCommit)),
         'SCIM identity resolution failed',
       )
-    : undefined) ?? { action: 'create' };
-  if (resolution.action === 'reject') {
-    throw createSCIMError(resolution.status ?? 403, {
-      detail: resolution.detail,
-      ...(resolution.scimType ? { scimType: resolution.scimType } : {}),
-    });
-  }
-  return resolution;
+    : undefined;
+  if (resolution === undefined || resolution === null) return { action: 'create' };
+  if (isSCIMHookRejection(resolution)) throwSCIMHookRejection(resolution, 403);
+  if (isAcceptedResolution(resolution)) return resolution;
+  // An answer the contract does not define is a host programming error, never an admission.
+  throw createSCIMError('INTERNAL_SERVER_ERROR', { detail: 'SCIM identity resolution failed' });
+}
+
+function isAcceptedResolution(value: unknown): value is SCIMAcceptedResolution {
+  if (typeof value !== 'object' || value === null || !('action' in value)) return false;
+  if (value.action === 'create') return true;
+  return (
+    value.action === 'link' &&
+    'userId' in value &&
+    typeof value.userId === 'string' &&
+    value.userId.length > 0 &&
+    'profile' in value &&
+    (value.profile === 'manage' || value.profile === 'preserve')
+  );
 }
 
 /**

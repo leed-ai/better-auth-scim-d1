@@ -11,10 +11,16 @@ export interface SCIMIdentitySource {
   readonly active: boolean;
 }
 
-/** A SCIM error a hook answers instead of letting the request proceed. */
+/**
+ * A SCIM error a hook answers instead of letting the request proceed. A rejection with any other
+ * `status`, an unknown `scimType` or no string `detail` is a programming error and answers a SCIM 500.
+ */
 export interface SCIMHookRejection {
   action: 'reject';
-  /** The HTTP status. Defaults to `403`. */
+  /**
+   * The HTTP status: 400, 403 or 409. Defaults to `403` for `identity.resolveUser` and
+   * `authorizeConnection`, and to `400` for `identity.validateUser`.
+   */
   status?: 400 | 403 | 409;
   /** The SCIM error `detail`, returned to the identity provider. */
   detail: string;

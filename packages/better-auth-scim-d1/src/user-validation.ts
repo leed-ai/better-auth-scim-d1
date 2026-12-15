@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { createSCIMReadContext, throwSCIMHookRejection } from './hook-context.ts';
+import { answerSCIMHookDecision, createSCIMReadContext } from './hook-context.ts';
 import type { SCIMUserValidationOperation } from './hook-types.ts';
 import { runSCIMApplicationCallback } from './scim-error.ts';
 import type { SCIMRequestContext } from './scim-runtime.ts';
@@ -64,5 +64,5 @@ export async function assertSCIMUserAccepted(
       ),
     'SCIM user validation failed',
   );
-  throwSCIMHookRejection(result, 400);
+  answerSCIMHookDecision(result, { defaultStatus: 400, detail: 'SCIM user validation failed' });
 }

@@ -8,17 +8,21 @@ import { createSCIMOpenAPIContent } from './scim-metadata.ts';
 
 const SCIM_ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error' as const;
 
-export type SCIMErrorType =
-  | 'invalidFilter'
-  | 'tooMany'
-  | 'uniqueness'
-  | 'mutability'
-  | 'invalidSyntax'
-  | 'invalidPath'
-  | 'noTarget'
-  | 'invalidValue'
-  | 'invalidVers'
-  | 'sensitive';
+/** The `scimType` values RFC 7644 defines for errors. */
+export const SCIM_ERROR_TYPES = [
+  'invalidFilter',
+  'tooMany',
+  'uniqueness',
+  'mutability',
+  'invalidSyntax',
+  'invalidPath',
+  'noTarget',
+  'invalidValue',
+  'invalidVers',
+  'sensitive',
+] as const;
+
+export type SCIMErrorType = (typeof SCIM_ERROR_TYPES)[number];
 
 export interface SCIMErrorOptions {
   detail?: string;

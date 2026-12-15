@@ -77,13 +77,14 @@ describe('SCIM managed credential hash key rotation', () => {
       },
     } as unknown as D1Database;
 
-    const principal = await verifyManagedSCIMBearerToken(
+    const verified = await verifyManagedSCIMBearerToken(
       { database: racing, tables: resolveSCIMD1TableNames() },
       created.token,
       resolveManagedConnectionOptions(ring(2)),
     );
+    await verified?.recordUse();
 
-    expect(principal).toMatchObject({ type: 'managed-bearer', credentialId: id });
+    expect(verified?.principal).toMatchObject({ type: 'managed-bearer', credentialId: id });
     expect(await credentialRow(id)).toMatchObject({ hash_version: 'v1:k3', token_digest: competingDigest });
   });
 

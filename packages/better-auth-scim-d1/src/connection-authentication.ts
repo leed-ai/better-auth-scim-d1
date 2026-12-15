@@ -17,9 +17,10 @@ import {
   verifyManagedSCIMBearerToken,
 } from './managed-credentials.ts';
 import type { SCIMConnectionBinding } from './connection-binding.ts';
+import { throwSCIMHookRejection } from './hook-context.ts';
 import { drainPendingProjection } from './pending-projection.ts';
 import type { SCIMD1Store } from './request-plan.ts';
-import { createSCIMError } from './scim-error.ts';
+import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
 
 export type SCIMConnectionMiddleware = ReturnType<typeof createSCIMConnectionMiddleware>;
 
@@ -213,6 +214,22 @@ export function createSCIMConnectionMiddleware(options: SCIMOptions, store: SCIM
       if (binding.status !== 'active') {
         return rejectAuthentication('SCIM connection is decommissioned');
       }
+    }
+
+    if (options.authorizeConnection) {
+      const decision: unknown = await runSCIMApplicationCallback(
+        () =>
+          options.authorizeConnection?.(
+            {
+              connection: { ...connection },
+              principal: { ...principal, scopes: [...principal.scopes] },
+              request: { method: ctx.method, path: ctx.path, headers: new Headers(ctx.headers) },
+            },
+            { database: store.database },
+          ),
+        'SCIM connection authorization failed',
+      );
+      throwSCIMHookRejection(decision, 403);
     }
 
     await drainPendingProjection({ options, store }, ctx.context.logger, connection.provisioningDomainId);

@@ -220,6 +220,7 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 
 | Hook                                                        | When                                                                                                                                                                                | Returns                                                                                                                                      |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorizeConnection(input, { database })`                  | On every authenticated SCIM request, after the token is verified and the connection resolved, before anything is read or written                                                    | Nothing or `{ action: 'allow' }`, or `{ action: 'reject', detail, status?, scimType? }` (403 unless `status` says otherwise)                 |
 | `identity.resolveUser(input, { database })`                 | Before a new SCIM User is created                                                                                                                                                   | `{ action: 'create' }`, `{ action: 'link', userId, profile: 'manage' \| 'preserve' }`, or `{ action: 'reject', detail, status?, scimType? }` |
 | `identity.validateUser(input, { database })`                | Before any write that changes a SCIM User: create, `PUT`, `PATCH`, reprovision                                                                                                      | Nothing to accept, or `{ action: 'reject', detail, status?, scimType? }` (400 unless `status` says otherwise)                                |
 | `identity.reconcileUser(state, { database, now })`          | After any change to the user's SCIM Users                                                                                                                                           | Statements for the batch                                                                                                                     |
@@ -227,6 +228,23 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 | `projection.reconcileUser(state, { database, now })`        | After any change to the user's SCIM Users or Group memberships in a tenant; for users past `maxInlineProjectionUsers` in a large Group change, when their pending work is processed | Statements for the batch                                                                                                                     |
 
 `database` is read-only: prepare statements, read with `first`/`all`/`raw`, and return the writes. Never run a write from a hook; it would commit outside the request's batch. Statements run after the plugin's own writes, in the order returned. A hook that throws, or a returned statement that fails, rolls the whole request back.
+
+`authorizeConnection` decides whether a tenant may use SCIM right now, without the application verifying the bearer token itself. It gets the resolved `connection` (`id`, `provisioningDomainId`), the verified `principal` (credential type, id and scopes) and the `request` (`method`, `path`, `headers`):
+
+```ts
+scimD1({
+  // ...
+  async authorizeConnection({ connection }, { database }) {
+    const tenant = await database
+      .prepare('SELECT scim_enabled FROM tenant WHERE id = ?')
+      .bind(connection.provisioningDomainId)
+      .first<{ scim_enabled: number }>();
+    if (!tenant?.scim_enabled) return { action: 'reject', detail: 'SCIM is not available for this tenant' };
+  },
+});
+```
+
+A refused request writes nothing and processes no pending projection work. The token itself stays valid, so allowing the tenant again restores provisioning. Discovery endpoints are not authenticated and do not call it.
 
 `validateUser` gets the `operation` (`create`, `replace`, `patch` or `reprovision`), the connection and provisioning domain, the SCIM User id and Better Auth user id when they exist, the User as the request would leave it (`resource`) and, except on create, as it was stored (`previous`). It runs before anything is written, so a rejection leaves every table, session and hook write as it was. A `PATCH` that changes nothing does not call it. Use it for rules on the values themselves (a name with a link in it, an email outside the tenant's verified domains); Better Auth's `user.validateUserInfo` still runs on create only, because Better Auth has no update action for it.
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { createSCIMReadContext } from './hook-context.ts';
-import type { SCIMHookRejection, SCIMUserValidationOperation } from './hook-types.ts';
-import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
+import { createSCIMReadContext, throwSCIMHookRejection } from './hook-context.ts';
+import type { SCIMUserValidationOperation } from './hook-types.ts';
+import { runSCIMApplicationCallback } from './scim-error.ts';
 import type { SCIMRequestContext } from './scim-runtime.ts';
 import type { SCIMUser } from './scim-user-record.ts';
 import { readSCIMUserAttributes } from './user-attributes.ts';
@@ -30,10 +30,6 @@ export function canonicalUserFromStored(user: SCIMUser): SCIMCanonicalUser {
     displayName: user.displayName,
     active: user.active,
   };
-}
-
-function isRejection(value: unknown): value is SCIMHookRejection {
-  return typeof value === 'object' && value !== null && 'action' in value && value.action === 'reject';
 }
 
 /**
@@ -68,9 +64,5 @@ export async function assertSCIMUserAccepted(
       ),
     'SCIM user validation failed',
   );
-  if (!isRejection(result)) return;
-  throw createSCIMError(result.status ?? 400, {
-    detail: result.detail,
-    ...(result.scimType ? { scimType: result.scimType } : {}),
-  });
+  throwSCIMHookRejection(result, 400);
 }

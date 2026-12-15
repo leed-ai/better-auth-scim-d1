@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/configuration.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
-import type { SCIMIdentity, SCIMProjection } from './hook-types.ts';
+import type { SCIMHookRejection, SCIMIdentity, SCIMProjection } from './hook-types.ts';
 import type { SCIMD1TableNames } from './tables.ts';
 
 /** An operation scope carried by an authenticated SCIM principal. */
@@ -201,6 +201,18 @@ export type SCIMBetterAuthColumns =
       readonly column: string;
     }) => string);
 
+/** An authenticated SCIM request, as `authorizeConnection` sees it. */
+export interface SCIMConnectionAuthorizationInput {
+  /** The connection the bearer token resolved to. */
+  readonly connection: SCIMConnection;
+  /** The verified credential: its type, id and scopes. */
+  readonly principal: SCIMPrincipal;
+  readonly request: { readonly method: string; readonly path: string; readonly headers: Headers };
+}
+
+/** Nothing or `{ action: 'allow' }` lets the request proceed; a rejection answers its SCIM error. */
+export type SCIMConnectionAuthorization = void | { action: 'allow' } | SCIMHookRejection;
+
 /** Configuration for the SCIM plugin. */
 export interface SCIMOptions {
   /** The D1 database that holds the plugin's tables and Better Auth's users. */
@@ -219,6 +231,17 @@ export interface SCIMOptions {
   authentication?: SCIMAuthenticationOptions;
   /** Optional SCIM-owned persisted connection and credential catalog. */
   managedConnections?: SCIMManagedConnectionOptions;
+  /**
+   * Decides whether a connection may use SCIM now, after its bearer token is verified, its scope
+   * checked and its connection resolved, and before the request reads or writes anything (pending
+   * projection work included). Refuse a tenant that is not entitled, has no verified domain, is
+   * suspended, ... with a rejection, answered as a SCIM error (403 unless it gives another status).
+   * A hook that throws answers a SCIM 500. Runs on every authenticated SCIM request.
+   */
+  authorizeConnection?(
+    input: SCIMConnectionAuthorizationInput,
+    context: SCIMBearerTokenVerificationContext,
+  ): SCIMConnectionAuthorization | Promise<SCIMConnectionAuthorization>;
   /** Optional explicit linking and global lifecycle integration. */
   identity?: SCIMIdentity;
   /** Optional application or tenancy projection. No projection grants access. */

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import type {
+  SCIMHookRejection,
   SCIMHookStatements,
   SCIMIdentityResolutionContext,
   SCIMReadContext,
@@ -66,4 +67,17 @@ export async function planHookStatements(
     throw createSCIMError('INTERNAL_SERVER_ERROR', { detail });
   }
   plan.add(...statements);
+}
+
+function isSCIMHookRejection(value: unknown): value is SCIMHookRejection {
+  return typeof value === 'object' && value !== null && 'action' in value && value.action === 'reject';
+}
+
+/** Answers a hook's `{ action: 'reject' }` as a SCIM error, `defaultStatus` unless it gives one; anything else passes. */
+export function throwSCIMHookRejection(result: unknown, defaultStatus: 400 | 403): void {
+  if (!isSCIMHookRejection(result)) return;
+  throw createSCIMError(result.status ?? defaultStatus, {
+    detail: result.detail,
+    ...(result.scimType ? { scimType: result.scimType } : {}),
+  });
 }

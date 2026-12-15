@@ -110,6 +110,8 @@ export type {
   SCIMBearerTokenVerificationInput,
   SCIMCompatibilityOptions,
   SCIMConnection,
+  SCIMConnectionAuthorization,
+  SCIMConnectionAuthorizationInput,
   SCIMConnectionOptions,
   SCIMCredentialHashKeyRing,
   SCIMCredentialHashOptions,

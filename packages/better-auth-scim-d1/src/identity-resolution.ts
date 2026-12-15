@@ -17,11 +17,33 @@ interface TombstoneRow {
   profile: 'manage' | 'preserve';
 }
 
+/** Asks `identity.resolveUser`, answering its `reject` as a SCIM error; `create` when there is no hook. */
+async function askResolveUser(
+  context: SCIMRequestContext,
+  input: SCIMIdentityResolutionInput,
+  afterCommit: (() => Promise<void> | void)[],
+): Promise<SCIMAcceptedResolution> {
+  const identity = context.options.identity;
+  const resolution: SCIMIdentityResolution = (identity?.resolveUser
+    ? await runSCIMApplicationCallback(
+        () => identity.resolveUser?.(input, createSCIMIdentityResolutionContext(context.store, afterCommit)),
+        'SCIM identity resolution failed',
+      )
+    : undefined) ?? { action: 'create' };
+  if (resolution.action === 'reject') {
+    throw createSCIMError(resolution.status ?? 403, {
+      detail: resolution.detail,
+      ...(resolution.scimType ? { scimType: resolution.scimType } : {}),
+    });
+  }
+  return resolution;
+}
+
 /**
- * Decides whether an incoming SCIM User creates a Better Auth user or links an existing one. A
- * connection-scoped externalId that a deleted SCIM User left behind relinks the same user without
- * asking the application; otherwise `identity.resolveUser` decides, and its `reject` is answered as
- * a SCIM error before anything is written.
+ * Decides whether an incoming SCIM User creates a Better Auth user or links an existing one, asking
+ * `identity.resolveUser`, whose `reject` is answered as a SCIM error before anything is written. A
+ * connection-scoped externalId that a deleted SCIM User left behind relinks the same user: the hook
+ * is asked with `relink` set and can only refuse it; any other answer relinks the tombstone's user.
  */
 export async function resolveSCIMIdentity(
   context: SCIMRequestContext,
@@ -32,6 +54,7 @@ export async function resolveSCIMIdentity(
   /** Callbacks `resolveUser` registered, for the plan to run after it commits. */
   afterCommit: readonly (() => Promise<void> | void)[];
 }> {
+  const afterCommit: (() => Promise<void> | void)[] = [];
   const externalId = input.resource.externalId;
   if (externalId) {
     const tombstone = await context.store.database
@@ -46,27 +69,12 @@ export async function resolveSCIMIdentity(
           detail: 'The connection provisioningDomainId changed after this User was deleted',
         });
       }
-      return {
-        resolution: { action: 'link', userId: tombstone.user_id, profile: tombstone.profile },
-        tombstone: true,
-        afterCommit: [],
-      };
+      const relink = { userId: tombstone.user_id, profile: tombstone.profile };
+      await askResolveUser(context, { ...input, relink }, afterCommit);
+      return { resolution: { action: 'link', ...relink }, tombstone: true, afterCommit };
     }
   }
-  const identity = context.options.identity;
-  const afterCommit: (() => Promise<void> | void)[] = [];
-  const resolution: SCIMIdentityResolution = (identity?.resolveUser
-    ? await runSCIMApplicationCallback(
-        () => identity.resolveUser?.(input, createSCIMIdentityResolutionContext(context.store, afterCommit)),
-        'SCIM identity resolution failed',
-      )
-    : undefined) ?? { action: 'create' };
-  if (resolution.action === 'reject') {
-    throw createSCIMError(resolution.status ?? 403, {
-      detail: resolution.detail,
-      ...(resolution.scimType ? { scimType: resolution.scimType } : {}),
-    });
-  }
+  const resolution = await askResolveUser(context, input, afterCommit);
   return { resolution, tombstone: false, afterCommit };
 }
 

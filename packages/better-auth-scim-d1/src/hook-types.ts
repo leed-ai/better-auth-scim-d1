@@ -37,6 +37,12 @@ export interface SCIMIdentityResolutionInput {
   connectionId: string;
   provisioningDomainId: string;
   resource: SCIMCanonicalUser;
+  /**
+   * Set when the User reuses the externalId of a SCIM User this connection deleted: the Better Auth
+   * user it will be relinked to, and whether it managed that user's profile. The relink target is
+   * fixed; return `reject` to refuse it, anything else relinks.
+   */
+  relink?: { readonly userId: string; readonly profile: 'manage' | 'preserve' };
 }
 
 /**

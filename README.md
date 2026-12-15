@@ -271,7 +271,7 @@ A refused request writes nothing and processes no pending projection work. The t
 
 `validateUser` gets the `operation` (`create`, `replace`, `patch` or `reprovision`), the connection and provisioning domain, the SCIM User id and Better Auth user id when they exist, the User as the request would leave it (`resource`) and, except on create, as it was stored (`previous`). It runs before anything is written, so a rejection leaves every table, session and hook write as it was. A `PATCH` that changes nothing does not call it. Use it for rules on the values themselves (a name with a link in it, an email outside the tenant's verified domains); Better Auth's `user.validateUserInfo` still runs on create only, because Better Auth has no update action for it.
 
-`resolveUser` must never link on an unverified email match. A SCIM User re-created with the external id of a deleted one is relinked to the same Better Auth user without calling `resolveUser`.
+`resolveUser` must never link on an unverified email match. A SCIM User re-created with the external id of a deleted one is relinked to the same Better Auth user. `resolveUser` is still asked, with `relink: { userId, profile }` naming that user, so the same admission rules apply: a `reject` refuses the request and leaves the tombstone in place, and any other answer relinks (the target is fixed).
 
 Both reconcile states carry what an application needs to create its own rows without reading the Better Auth user, which a create has not committed yet:
 

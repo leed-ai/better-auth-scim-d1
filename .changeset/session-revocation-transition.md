@@ -9,3 +9,5 @@ Hosts can scope or veto the deletion:
 - `identity.revokeSessions: false` turns the plugin's session deletion off, for hosts that revoke sessions themselves (for example per provisioning domain) from a reconcile hook.
 - `SCIMIdentityState.deactivated` and `SCIMProjectedUserState.deactivated` report that transition to the reconcile hooks (per provisioning domain for the projection).
 - `keepSessions()` on the reconcile hook context keeps the user's sessions in this request, for a host that refuses to apply a deactivation (such as a tenant's last administrator).
+
+`deactivated` on both reconcile states and `keepSessions` on `SCIMReconcileContext` are new required members. Code that only receives these objects is unaffected, but code that builds them itself (for example test doubles that call a reconcile hook directly) must add them. A user whose SCIM Users are all on connections retired before the request stays inactive: replaying its projection or decommissioning another connection of its provisioning domain does not report it as deactivated or delete its sessions again.

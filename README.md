@@ -59,7 +59,7 @@ scimD1({
 });
 ```
 
-The default, `'as-configured'`, uses the configured names unchanged. The plugin's own tables are not affected.
+`'snake_case'` converts names the way Kysely's `CamelCasePlugin` does with its default options: an underscore before each upper-case letter that does not follow another one, none before digits (`userID` becomes `user_id`, `line1Name` becomes `line1_name`). If your dialect uses other options (`underscoreBetweenUppercaseLetters`, `underscoreBeforeDigits`, `upperCase`), pass a function that matches it. The default, `'as-configured'`, uses the configured names unchanged. The plugin's own tables are not affected.
 
 ### 2. Add the plugin
 
@@ -189,7 +189,7 @@ await auth.api.rotateSCIMManagedCredential({
 });
 ```
 
-A failing statement rolls the whole change back. The function is called again if the change is decided again after a concurrent one. Revoking a credential that is already revoked writes nothing, so its statements are not committed either.
+A failing statement rolls the whole change back. When the plugin's own writes would have succeeded, the endpoint throws `SCIMAdditionalStatementsError` (exported, with the database error as its `cause`) and does not retry, so a constraint your statement breaks is never mistaken for a concurrent change. The function is called again if the change is decided again after a concurrent one. Revoking a credential that is already revoked writes nothing, so its statements are not committed either.
 
 `listSCIMManagedConnections`, `getSCIMManagedConnection`, `listSCIMManagedConnectionEvents` (the audit trail) and `decommissionSCIMManagedConnection` complete the set. `reconcileSCIMProjection` replays a provisioning domain's whole projection, and `processPendingSCIMProjection` processes its pending projection work (see [Large Group changes](#large-group-changes)); both are server-only too.
 
@@ -250,6 +250,8 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 | `projection.roles.map(input, { database })` / `exists(...)` | For each Group membership of an active SCIM User                                                                                                                                    | Role names / whether a role exists                                                                                                           |
 | `projection.reconcileUser(state, { database, now })`        | After any change to the user's SCIM Users or Group memberships in a tenant; for users past `maxInlineProjectionUsers` in a large Group change, when their pending work is processed | Statements for the batch                                                                                                                     |
 
+A rejection's `status` is 400, 403 or 409; it defaults to 403 for `resolveUser` and `authorizeConnection` and to 400 for `validateUser`. An answer outside a hook's contract, such as an unknown `action`, a `link` without a `userId`, or a rejection with another status, answers a SCIM 500 and writes nothing.
+
 `database` is read-only: prepare statements, read with `first`/`all`/`raw`, and return the writes. Never run a write from a hook; it would commit outside the request's batch. Statements run after the plugin's own writes, in the order returned. A hook that throws, or a returned statement that fails, rolls the whole request back.
 
 `authorizeConnection` decides whether a tenant may use SCIM right now, without the application verifying the bearer token itself. It gets the resolved `connection` (`id`, `provisioningDomainId`), the verified `principal` (credential type, id and scopes) and the `request` (`method`, `path`, `headers`):
@@ -267,7 +269,11 @@ scimD1({
 });
 ```
 
-A refused request writes nothing and processes no pending projection work. The token itself stays valid, so allowing the tenant again restores provisioning. Discovery endpoints are not authenticated and do not call it.
+Only nothing (`undefined`) or exactly `{ action: 'allow' }` lets the request through. Any other answer (`false`, `null`, `{ action: 'deny' }`, a rejection without a string `detail`, with a status other than 400, 403 or 409, or with an unknown `scimType`) is treated as a bug in the hook and answers a SCIM 500; it never lets the request through.
+
+A refused request writes nothing: it processes no pending projection work, and a managed token's bookkeeping (its `last_used_at`, and moving its digest to the current hash key) is only written once the request is authorized. The token itself stays valid, so allowing the tenant again restores provisioning. A refused tenant's tokens therefore keep their old hash key, and `countSCIMManagedCredentialKeyVersions` keeps counting it, until the tenant is allowed again or the token is rotated.
+
+`POST /Users/.search` and `POST /Groups/.search` are rewritten to `GET /scim/v2/Users` and `GET /scim/v2/Groups` with the search as query parameters before authentication, so the hook sees them as those `GET` requests. Discovery endpoints are not authenticated and do not call it.
 
 `validateUser` gets the `operation` (`create`, `replace`, `patch` or `reprovision`), the connection and provisioning domain, the SCIM User id and Better Auth user id when they exist, the User as the request would leave it (`resource`) and, except on create, as it was stored (`previous`). It runs before anything is written, so a rejection leaves every table, session and hook write as it was. A `PATCH` that changes nothing does not call it. Use it for rules on the values themselves (a name with a link in it, an email outside the tenant's verified domains); Better Auth's `user.validateUserInfo` still runs on create only, because Better Auth has no update action for it.
 

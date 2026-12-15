@@ -45,6 +45,11 @@ export class SCIMConstraintError extends Error {
  * Thrown by {@link RequestPlan.commit} when a statement the caller added (managed endpoints'
  * `additionalStatements`) failed while the plugin's own writes would have succeeded. Nothing was
  * written; the original database error is the `cause`. The request is not retried.
+ *
+ * The plugin decides this by replaying its own statements in a batch that always rolls back. If a
+ * concurrent change makes those fail in the replay too, the original batch error is surfaced as it
+ * would be without caller statements: a constraint error is retried and may end as a conflict (for a
+ * create, `SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT`). Either way the batch was rolled back.
  */
 export class SCIMAdditionalStatementsError extends Error {
   constructor(cause: unknown) {

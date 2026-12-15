@@ -94,7 +94,7 @@ export function throwSCIMHookRejection(rejection: SCIMHookRejection, defaultStat
 }
 
 /**
- * Answers a gate hook's decision. Nothing (and `{ action: 'allow' }`, when `allowAction` is set) lets
+ * Answers a gate hook's decision. Nothing (`undefined` or `null`, and `{ action: 'allow' }` when `allowAction` is set) lets
  * the request proceed; a well-formed rejection answers its SCIM error. Anything else, a malformed
  * rejection included, is a programming error in the host: it answers a SCIM 500 with `detail` and
  * never lets the request through.
@@ -103,7 +103,7 @@ export function answerSCIMHookDecision(
   result: unknown,
   options: { readonly defaultStatus: 400 | 403; readonly allowAction?: boolean; readonly detail: string },
 ): void {
-  if (result === undefined) return;
+  if (result === undefined || result === null) return;
   if (options.allowAction && typeof result === 'object' && result !== null && 'action' in result) {
     if (result.action === 'allow' && Object.keys(result).length === 1) return;
   }

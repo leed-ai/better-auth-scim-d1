@@ -113,11 +113,19 @@ describe('authorizeConnection with managed and verifier-issued tokens', () => {
     expect((await send('verified-token')).status).toBe(403);
   });
 
+  it('lets a request through for null, as for undefined', async () => {
+    const { send, state, created } = await createInstance();
+    state.decision = null;
+    expect((await send(created.token)).status).toBe(200);
+    expect((await credentialRow(created.credential.credentialId))?.['last_used_at']).toEqual(
+      expect.any(String),
+    );
+  });
+
   it('answers a SCIM 500 for a decision outside the contract, and never lets it through', async () => {
     const { send, state, created } = await createInstance();
     const malformed: unknown[] = [
       false,
-      null,
       'allow',
       { action: 'deny' },
       { allowed: false },

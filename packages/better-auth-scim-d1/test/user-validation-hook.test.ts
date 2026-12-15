@@ -201,6 +201,12 @@ describe('identity.validateUser', () => {
     expect((await persisted.sessions()).map((session) => session['id'])).toEqual(['root-session']);
   });
 
+  it('accepts the write when it answers null, as for undefined', async () => {
+    const { api } = await createIdentityFixture({ identity: { validateUser: () => null } });
+    await api.createSCIMUser({ body: { schemas: [USER_SCHEMA], userName: 'null@example.com' }, headers });
+    expect(await persisted.scimUsers()).toHaveLength(1);
+  });
+
   it('answers a SCIM 500 for an answer outside the contract, and writes nothing', async () => {
     let answer: unknown;
     const { api } = await createIdentityFixture({

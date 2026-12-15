@@ -169,13 +169,14 @@ export interface SCIMIdentity {
   /**
    * Accepts or refuses the values of every User write that changes a SCIM User: create, PUT, PATCH
    * and reprovision. Runs before anything is written; a PATCH that changes nothing does not call it,
-   * and a request decided again after a concurrent change calls it again. Return nothing to accept,
-   * or a rejection, answered as a SCIM error (status 400 unless the rejection gives another).
+   * and a request decided again after a concurrent change calls it again. Return nothing (`undefined`
+   * or `null`) to accept, or a rejection, answered as a SCIM error (status 400 unless the rejection
+   * gives another). Unlike `authorizeConnection`, `{ action: 'allow' }` is not an answer here.
    */
   validateUser?(
     input: SCIMUserValidationInput,
     context: SCIMReadContext,
-  ): void | SCIMHookRejection | Promise<void | SCIMHookRejection>;
+  ): void | null | SCIMHookRejection | Promise<void | null | SCIMHookRejection>;
   /**
    * Whether the plugin deletes every session of a user a request deactivates (`deactivated` in the
    * state), in the request's batch. Defaults to `true`. Set `false` to own revocation, for example

@@ -210,8 +210,8 @@ export interface SCIMConnectionAuthorizationInput {
   readonly request: { readonly method: string; readonly path: string; readonly headers: Headers };
 }
 
-/** Nothing or `{ action: 'allow' }` lets the request proceed; a rejection answers its SCIM error. */
-export type SCIMConnectionAuthorization = void | { action: 'allow' } | SCIMHookRejection;
+/** Nothing (`undefined` or `null`) or `{ action: 'allow' }` lets the request proceed; a rejection answers its SCIM error. */
+export type SCIMConnectionAuthorization = void | null | { action: 'allow' } | SCIMHookRejection;
 
 /** Configuration for the SCIM plugin. */
 export interface SCIMOptions {

@@ -114,6 +114,25 @@ export interface SCIMIdentityState extends SCIMReconciledProfile {
   readonly sources: readonly SCIMIdentitySource[];
 }
 
+/** The User write `identity.validateUser` is asked about. */
+export type SCIMUserValidationOperation = 'create' | 'replace' | 'patch' | 'reprovision';
+
+/** A User write, as `identity.validateUser` sees it before anything is written. */
+export interface SCIMUserValidationInput {
+  /** `create` (POST), `replace` (PUT), `patch` (PATCH), or `reprovision` (POST reusing an inactive User's externalId). */
+  readonly operation: SCIMUserValidationOperation;
+  readonly connectionId: string;
+  readonly provisioningDomainId: string;
+  /** The SCIM User id; absent on create. */
+  readonly scimUserId?: string;
+  /** The Better Auth user the SCIM User is linked to; absent on a create that makes a new one. */
+  readonly userId?: string;
+  /** The User as the request would leave it. */
+  readonly resource: SCIMCanonicalUser;
+  /** The stored User before the request; absent on create. */
+  readonly previous?: SCIMCanonicalUser;
+}
+
 /** Explicit identity linking and application lifecycle reconciliation. */
 export interface SCIMIdentity {
   /**
@@ -124,6 +143,16 @@ export interface SCIMIdentity {
     input: SCIMIdentityResolutionInput,
     context: SCIMIdentityResolutionContext,
   ): SCIMIdentityResolution | Promise<SCIMIdentityResolution>;
+  /**
+   * Accepts or refuses the values of every User write that changes a SCIM User: create, PUT, PATCH
+   * and reprovision. Runs before anything is written; a PATCH that changes nothing does not call it,
+   * and a request decided again after a concurrent change calls it again. Return nothing to accept,
+   * or a rejection, answered as a SCIM error (status 400 unless the rejection gives another).
+   */
+  validateUser?(
+    input: SCIMUserValidationInput,
+    context: SCIMReadContext,
+  ): void | SCIMHookRejection | Promise<void | SCIMHookRejection>;
   /** Reconciles global enabled or disabled state; returns the statements that apply it. */
   reconcileUser?(
     input: SCIMIdentityState,

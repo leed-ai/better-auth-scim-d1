@@ -31,7 +31,7 @@ export async function replaceSCIMUserResource(
 ): Promise<SCIMUser> {
   const committed = await runSCIMWrite(async () => {
     const { graph, current } = await loadSourceGraph(context, await requireSource(context, scimUserId));
-    const { plan, updated } = await planSCIMUserReplacement(context, graph, current, state);
+    const { plan, updated } = await planSCIMUserReplacement(context, graph, current, state, 'replace');
     await plan.commit();
     return { plan, scimUser: updated };
   });
@@ -49,7 +49,7 @@ export async function patchSCIMUserResource(
     const { graph, current } = await loadSourceGraph(context, await requireSource(context, scimUserId));
     const patched = applySCIMUserPatch(current, operations);
     if (!scimUserPatchChangesState(current, patched)) return { plan: undefined, scimUser: current };
-    const { plan, updated } = await planSCIMUserReplacement(context, graph, current, patched);
+    const { plan, updated } = await planSCIMUserReplacement(context, graph, current, patched, 'patch');
     await plan.commit();
     return { plan, scimUser: updated };
   });

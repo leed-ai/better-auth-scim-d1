@@ -140,6 +140,8 @@ export type {
   SCIMRoleMappingInput,
   SCIMRoleProjection,
   SCIMUserProfile,
+  SCIMUserValidationInput,
+  SCIMUserValidationOperation,
 } from './hook-types.ts';
 export type {
   SCIMManagedConnection,

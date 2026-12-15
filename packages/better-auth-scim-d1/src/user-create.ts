@@ -26,6 +26,7 @@ import {
 } from './scim-user-store.ts';
 import { planClaimProfileSource, planSubjectLock } from './subject-plan.ts';
 import { applySCIMUserState, type SCIMUserState } from './user-resource.ts';
+import { assertSCIMUserAccepted } from './user-validation.ts';
 import {
   assertBetterAuthEmailAvailable,
   loadSourceGraph,
@@ -59,7 +60,13 @@ export async function createSCIMUserResource(
       }
       if (retained) {
         const { graph, current } = await loadSourceGraph(context, retained);
-        const { plan, updated } = await planSCIMUserReplacement(context, graph, current, state, true);
+        const { plan, updated } = await planSCIMUserReplacement(
+          context,
+          graph,
+          current,
+          state,
+          'reprovision',
+        );
         await plan.commit();
         return { plan, scimUser: updated };
       }
@@ -70,6 +77,11 @@ export async function createSCIMUserResource(
       connectionId: connection.id,
       provisioningDomainId: connection.provisioningDomainId,
       resource,
+    });
+    await assertSCIMUserAccepted(context, {
+      operation: 'create',
+      state,
+      ...(resolution.action === 'link' ? { userId: resolution.userId } : {}),
     });
     let linked: BetterAuthUserRecord | undefined;
     if (resolution.action === 'create') {

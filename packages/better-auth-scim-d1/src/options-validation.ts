@@ -24,6 +24,15 @@ export function validateSCIMOptions(options: SCIMOptions): void {
     throw new BetterAuthError('The scim plugin requires a D1Database binding as database.');
   }
   resolveSCIMD1TableNames(options.tables);
+  const columns: unknown = options.betterAuthColumns;
+  if (
+    columns !== undefined &&
+    columns !== 'as-configured' &&
+    columns !== 'snake_case' &&
+    typeof columns !== 'function'
+  ) {
+    throw new BetterAuthError("SCIM betterAuthColumns must be 'as-configured', 'snake_case' or a function.");
+  }
   const maxInline = options.maxInlineProjectionUsers;
   if (maxInline !== undefined && (!Number.isInteger(maxInline) || maxInline < 1 || maxInline > 1000)) {
     throw new BetterAuthError('SCIM maxInlineProjectionUsers must be an integer between 1 and 1000.');

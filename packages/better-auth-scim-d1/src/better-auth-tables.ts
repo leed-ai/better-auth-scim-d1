@@ -2,7 +2,8 @@
 import { BetterAuthError } from '@better-auth/core/error';
 import type { AuthContext } from 'better-auth';
 
-import type { RequestPlan } from './request-plan.ts';
+import type { SCIMBetterAuthColumns } from './configuration.ts';
+import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
 import { quoteIdentifier as q } from './tables.ts';
 
 type TableSchema = AuthContext['tables'][string];
@@ -25,7 +26,31 @@ export interface BetterAuthSQLContext {
   generateId(options: { model: 'user' }): string | false;
 }
 
-function resolveTable(context: BetterAuthSQLContext, model: string): BetterAuthTable | undefined {
+type BetterAuthModel = 'user' | 'session';
+
+const snakeCase = (name: string) => name.replace(/(?<=[a-z0-9])([A-Z])/g, '_$1').toLowerCase();
+
+/** The column a Better Auth field is stored in, after the plugin's `betterAuthColumns` option. */
+function renameColumn(
+  naming: SCIMBetterAuthColumns | undefined,
+  input: { model: BetterAuthModel; field: string; column: string },
+): string {
+  if (naming === undefined || naming === 'as-configured') return input.column;
+  if (naming === 'snake_case') return snakeCase(input.column);
+  const column = naming(input);
+  if (typeof column !== 'string' || column.length === 0) {
+    throw new BetterAuthError(
+      `SCIM betterAuthColumns returned no column name for ${input.model}.${input.field}.`,
+    );
+  }
+  return column;
+}
+
+function resolveTable(
+  context: BetterAuthSQLContext,
+  model: BetterAuthModel,
+  naming: SCIMBetterAuthColumns | undefined,
+): BetterAuthTable | undefined {
   const schema = context.tables[model];
   if (!schema) return undefined;
   const usePlural = context.adapter.options?.adapterConfig.usePlural === true;
@@ -33,20 +58,34 @@ function resolveTable(context: BetterAuthSQLContext, model: string): BetterAuthT
   return {
     name,
     fields: schema.fields,
-    column: (field) => (field === 'id' ? 'id' : (schema.fields[field]?.fieldName ?? field)),
+    column: (field) =>
+      renameColumn(naming, {
+        model,
+        field,
+        column: field === 'id' ? 'id' : (schema.fields[field]?.fieldName ?? field),
+      }),
   };
 }
 
-/** Better Auth's user table under the host's configuration (model name, field names, plural names). */
-export function betterAuthUserTable(context: BetterAuthSQLContext): BetterAuthTable {
-  const table = resolveTable(context, 'user');
+/**
+ * Better Auth's user table under the host's configuration (model name, field names, plural names),
+ * with its columns renamed by the plugin's `betterAuthColumns` option.
+ */
+export function betterAuthUserTable(
+  context: BetterAuthSQLContext,
+  naming?: SCIMBetterAuthColumns,
+): BetterAuthTable {
+  const table = resolveTable(context, 'user', naming);
   if (!table) throw new BetterAuthError('Better Auth has no user table.');
   return table;
 }
 
 /** Better Auth's session table, or undefined when sessions live only in secondary storage. */
-export function betterAuthSessionTable(context: BetterAuthSQLContext): BetterAuthTable | undefined {
-  return resolveTable(context, 'session');
+export function betterAuthSessionTable(
+  context: BetterAuthSQLContext,
+  naming?: SCIMBetterAuthColumns,
+): BetterAuthTable | undefined {
+  return resolveTable(context, 'session', naming);
 }
 
 /** Encodes a value the way Better Auth's SQLite adapter stores it: ISO dates, 0/1 booleans, JSON objects. */
@@ -64,15 +103,15 @@ export interface BetterAuthUserRecord {
   readonly name: string;
 }
 
-/** Reads the Better Auth user with this id, or null. */
+/** Reads the Better Auth user with this id or email, or null. */
 export async function findBetterAuthUser(
   context: BetterAuthSQLContext,
-  database: D1Database,
+  store: Pick<SCIMD1Store, 'database' | 'betterAuthColumns'>,
   where: { readonly id: string } | { readonly email: string },
 ): Promise<BetterAuthUserRecord | null> {
-  const table = betterAuthUserTable(context);
+  const table = betterAuthUserTable(context, store.betterAuthColumns);
   const [field, value] = 'id' in where ? ['id', where.id] : ['email', where.email.toLowerCase()];
-  const row = await database
+  const row = await store.database
     .prepare(
       `SELECT ${q(table.column('id'))} AS id, ${q(table.column('email'))} AS email, ${q(table.column('name'))} AS name FROM ${q(table.name)} WHERE ${q(table.column(field))} = ?`,
     )
@@ -98,7 +137,7 @@ export async function planBetterAuthUserInsert(
       'The SCIM D1 plugin creates users with string ids; set advanced.database.generateId to a string id strategy.',
     );
   }
-  const table = betterAuthUserTable(context);
+  const table = betterAuthUserTable(context, plan.store.betterAuthColumns);
   const email = input.email.toLowerCase();
   const provided: Record<string, FieldValue> = {
     email,
@@ -140,7 +179,7 @@ export function planBetterAuthUserProfileUpdate(
   current: BetterAuthUserRecord,
   input: { readonly email: string; readonly name: string },
 ): void {
-  const table = betterAuthUserTable(context);
+  const table = betterAuthUserTable(context, plan.store.betterAuthColumns);
   const email = input.email.toLowerCase();
   if (email === current.email && input.name === current.name) return;
   const assignments = [`${q(table.column('email'))} = ?`, `${q(table.column('name'))} = ?`];
@@ -166,7 +205,7 @@ export function planBetterAuthSessionDeletion(
   context: BetterAuthSQLContext,
   userId: string,
 ): boolean {
-  const table = betterAuthSessionTable(context);
+  const table = betterAuthSessionTable(context, plan.store.betterAuthColumns);
   if (!table) return false;
   plan.add(plan.prepare(`DELETE FROM ${q(table.name)} WHERE ${q(table.column('userId'))} = ?`, userId));
   return true;

@@ -23,7 +23,7 @@ export async function assertBetterAuthEmailAvailable(
   email: string,
   excludeUserId?: string,
 ): Promise<void> {
-  const existing = await findBetterAuthUser(context.auth, context.store.database, { email });
+  const existing = await findBetterAuthUser(context.auth, context.store, { email });
   if (existing && existing.id !== excludeUserId) {
     throw createSCIMError('CONFLICT', {
       detail: 'A Better Auth User already uses this email',
@@ -38,7 +38,7 @@ export async function requireLinkedBetterAuthUser(
   userId: string,
   detail = 'The linked Better Auth User no longer exists',
 ): Promise<BetterAuthUserRecord> {
-  const user = await findBetterAuthUser(context.auth, context.store.database, { id: userId });
+  const user = await findBetterAuthUser(context.auth, context.store, { id: userId });
   if (!user) throw createSCIMError('CONFLICT', { detail });
   return user;
 }

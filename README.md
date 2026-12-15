@@ -49,6 +49,18 @@ for (const { name, sql } of generateSCIMD1Migrations({
 
 and pass the same `tables` to the plugin.
 
+The plugin writes Better Auth's `user` and `session` tables with SQL, so it needs their real column names. It follows Better Auth's configuration: model names, `usePlural` and each field's `fieldName` mapping (`user: { fields: { emailVerified: 'email_verified' } }`). If your columns are named differently below Better Auth, for example snake_case columns that a query-builder plugin such as Kysely's `CamelCasePlugin` maps to Better Auth's camelCase fields, tell the plugin with `betterAuthColumns`:
+
+```ts
+scimD1({
+  database: env.DB,
+  betterAuthColumns: 'snake_case', // emailVerified -> email_verified, userId -> user_id, ...
+  // or any mapping: ({ model, field, column }) => string, called for every column, id included
+});
+```
+
+The default, `'as-configured'`, uses the configured names unchanged. The plugin's own tables are not affected.
+
 ### 2. Add the plugin
 
 ```ts

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import type { SCIMBetterAuthColumns } from './configuration.ts';
 import { REQUEST_GUARD_CONSTRAINT_SUFFIX } from './migration.ts';
 import { quoteIdentifier, type SCIMD1TableNames } from './tables.ts';
 
@@ -11,6 +12,8 @@ export interface SCIMLogger {
 export interface SCIMD1Store {
   readonly database: D1Database;
   readonly tables: SCIMD1TableNames;
+  /** How Better Auth's columns are named in D1 (the `betterAuthColumns` option). */
+  readonly betterAuthColumns?: SCIMBetterAuthColumns;
 }
 
 /**

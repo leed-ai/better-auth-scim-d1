@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import type { SCIMManagedChange } from '../src/managed-credential-requests.ts';
+import { SCIMAdditionalStatementsError } from '../src/request-plan.ts';
 import { ALL_SCOPES, rows } from './support/auth.ts';
 import { testDatabase } from './support/database.ts';
 import { createManagedInstance, DAY } from './support/managed.ts';
@@ -153,5 +154,44 @@ describe('additionalStatements on the managed connection endpoints', () => {
       /additionalStatements/,
     );
     expect(await rows('scim_managed_connection')).toEqual([]);
+  });
+
+  it('reports a constraint violation in the caller statements as such, without retrying', async () => {
+    const { api, create } = await createAuditedInstance();
+    const database = testDatabase();
+    await database.prepare('CREATE TABLE host_key (key TEXT PRIMARY KEY)').run();
+    await database.prepare("INSERT INTO host_key (key) VALUES ('taken')").run();
+    let calls = 0;
+    const duplicate = () => {
+      calls += 1;
+      return [database.prepare("INSERT INTO host_key (key) VALUES ('taken')")];
+    };
+    const failure: unknown = await create({ additionalStatements: duplicate }).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(SCIMAdditionalStatementsError);
+    expect(failure).toMatchObject({
+      message: expect.stringMatching(/UNIQUE constraint failed: host_key\.key/),
+    });
+    expect(calls).toBe(1);
+    expect(await rows('scim_managed_connection')).toEqual([]);
+
+    const created = await create();
+    const { connectionId, provisioningDomainId } = created.connection;
+    calls = 0;
+    await expect(
+      api.rotateSCIMManagedCredential({
+        body: {
+          connectionId,
+          provisioningDomainId,
+          actorId: 'admin',
+          ...policy(),
+          additionalStatements: duplicate,
+        },
+      }),
+    ).rejects.toBeInstanceOf(SCIMAdditionalStatementsError);
+    expect(calls).toBe(1);
+    expect(await rows('scim_managed_credential')).toHaveLength(1);
+    expect(await rows('host_key')).toEqual([{ key: 'taken' }]);
   });
 });

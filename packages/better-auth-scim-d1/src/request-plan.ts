@@ -41,6 +41,20 @@ export class SCIMConstraintError extends Error {
   }
 }
 
+/**
+ * Thrown by {@link RequestPlan.commit} when a statement the caller added (managed endpoints'
+ * `additionalStatements`) failed while the plugin's own writes would have succeeded. Nothing was
+ * written; the original database error is the `cause`. The request is not retried.
+ */
+export class SCIMAdditionalStatementsError extends Error {
+  constructor(cause: unknown) {
+    super(`A statement in additionalStatements failed, so nothing was written: ${errorMessage(cause)}`, {
+      cause,
+    });
+    this.name = 'SCIMAdditionalStatementsError';
+  }
+}
+
 function errorMessage(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const cause = error.cause instanceof Error ? ` ${error.cause.message}` : '';
@@ -83,6 +97,8 @@ export class RequestPlan {
   readonly #afterCommit: (() => Promise<void> | void)[] = [];
   #guards = 0;
   #committed = false;
+  /** Where the caller's statements start, when there are any; they always come last. */
+  #callerFrom: number | undefined;
 
   constructor(store: SCIMD1Store, now: Date = new Date()) {
     this.store = store;
@@ -106,6 +122,17 @@ export class RequestPlan {
 
   /** Records statements that commit with the request, in order. */
   add(...statements: readonly D1PreparedStatement[]): void {
+    this.#statements.push(...statements);
+  }
+
+  /**
+   * Records statements the caller of a server-only endpoint supplied, after every statement of the
+   * plugin's own. A failure the plugin's own writes would not have had is reported as
+   * {@link SCIMAdditionalStatementsError} rather than as a conflict.
+   */
+  addCallerStatements(...statements: readonly D1PreparedStatement[]): void {
+    if (statements.length === 0) return;
+    this.#callerFrom ??= this.#statements.length;
     this.#statements.push(...statements);
   }
 
@@ -161,7 +188,29 @@ export class RequestPlan {
     try {
       return await this.store.database.batch(statements);
     } catch (error) {
-      throw classifyBatchError(error, this.store.tables);
+      const classified = classifyBatchError(error, this.store.tables);
+      if (classified instanceof SCIMStaleReadError || this.#callerFrom === undefined) throw classified;
+      if (await this.#ownWritesSucceed(this.#callerFrom)) throw new SCIMAdditionalStatementsError(error);
+      throw classified;
     }
+  }
+
+  /**
+   * Runs the plugin's own statements (those before `callerFrom`) as a batch that always rolls back,
+   * ended by a guard row that breaks a NOT NULL constraint no other statement can: reaching it means
+   * every statement before it succeeded. Writes nothing.
+   */
+  async #ownWritesSucceed(callerFrom: number): Promise<boolean> {
+    const table = quoteIdentifier(this.store.tables.requestGuard);
+    const marker = `${this.#requestId}:own-writes`;
+    try {
+      await this.store.database.batch([
+        ...this.#statements.slice(0, callerFrom),
+        this.prepare(`INSERT INTO ${table} (request_id, sequence, ok) VALUES (?, 0, NULL)`, marker),
+      ]);
+    } catch (error) {
+      return errorMessage(error).includes(`NOT NULL constraint failed: ${this.store.tables.requestGuard}.ok`);
+    }
+    return false;
   }
 }

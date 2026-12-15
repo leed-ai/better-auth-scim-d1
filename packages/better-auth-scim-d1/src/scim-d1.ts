@@ -155,6 +155,7 @@ export type {
 } from './managed-connection-store.ts';
 export { SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT } from './managed-connection-store.ts';
 export type { SCIMManagedAdditionalStatements, SCIMManagedChange } from './managed-credential-requests.ts';
+export { SCIMAdditionalStatementsError } from './request-plan.ts';
 export type {
   SCIMManagedCredentialKeyVersionCount,
   SCIMManagedCredentialKeyVersionSource,

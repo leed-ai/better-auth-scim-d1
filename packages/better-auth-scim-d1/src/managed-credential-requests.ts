@@ -79,5 +79,5 @@ export async function planManagedAdditionalStatements(
   if (!Array.isArray(statements) || !statements.every(isStatement)) {
     throw new BetterAuthError('SCIM additionalStatements must return prepared D1 statements.');
   }
-  plan.add(...statements);
+  plan.addCallerStatements(...statements);
 }

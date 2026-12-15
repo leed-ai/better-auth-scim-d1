@@ -145,18 +145,21 @@ export class IdentityGraph {
   }
 
   /**
-   * Whether the Better Auth user was inactive before the request: it had SCIM Users taking part (in
-   * the provisioning domain, when given) and none of them was active. A user with no SCIM User yet
-   * was not inactive.
+   * Whether the Better Auth user was inactive before the request: it had SCIM Users (in the
+   * provisioning domain, when given), retired connections' included, and none of them was an active
+   * one on a connection still taking part. A user with no SCIM User yet was not inactive, and a user
+   * whose sources were all on connections retired before this request stays inactive.
    */
   wasInactive(userId: string, provisioningDomainId?: string): boolean {
     const before = this.#before.filter(
       (user) =>
         user.userId === userId &&
-        !this.#beforeInactiveConnectionIds.has(user.connectionId) &&
         (provisioningDomainId === undefined || user.provisioningDomainId === provisioningDomainId),
     );
-    return before.length > 0 && !before.some((user) => user.active);
+    return (
+      before.length > 0 &&
+      !before.some((user) => user.active && !this.#beforeInactiveConnectionIds.has(user.connectionId))
+    );
   }
 
   /**

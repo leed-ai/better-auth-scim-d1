@@ -168,6 +168,29 @@ await auth.api.revokeSCIMManagedCredential({
 });
 ```
 
+Each of the three takes an optional `additionalStatements`, committed in the same batch as the change, after the plugin's own writes, so your own audit row commits or rolls back with it. Pass prepared statements, or a function that gets the ids the plugin generates (`operation`, `connectionId`, `credentialId`, `provisioningDomainId`, `actorId`, `now`) and returns them:
+
+```ts
+await auth.api.rotateSCIMManagedCredential({
+  body: {
+    connectionId: connection.connectionId,
+    provisioningDomainId: 'tenant-42',
+    actorId: adminUserId,
+    scopes,
+    expiresAt,
+    additionalStatements: ({ operation, connectionId, credentialId, actorId, now }, { database }) => [
+      database
+        .prepare(
+          'INSERT INTO audit_log (action, connection_id, credential_id, actor_id, at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .bind(operation, connectionId, credentialId, actorId, now.toISOString()),
+    ],
+  },
+});
+```
+
+A failing statement rolls the whole change back. The function is called again if the change is decided again after a concurrent one. Revoking a credential that is already revoked writes nothing, so its statements are not committed either.
+
 `listSCIMManagedConnections`, `getSCIMManagedConnection`, `listSCIMManagedConnectionEvents` (the audit trail) and `decommissionSCIMManagedConnection` complete the set. `reconcileSCIMProjection` replays a provisioning domain's whole projection, and `processPendingSCIMProjection` processes its pending projection work (see [Large Group changes](#large-group-changes)); both are server-only too.
 
 ### Rotating the credential hash key

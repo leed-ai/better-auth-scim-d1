@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Derived from @better-auth/scim 1.7.30 (packages/scim/src/managed-connections.ts), Copyright (c) 2024 - present, Bereket Engida. See NOTICE.
 import { createAuthEndpoint } from 'better-auth/api';
-import * as z from 'zod';
 
-import {
-  actorIdSchema,
-  assertCredentialPolicy,
-  credentialPolicySchema,
-  managedConnectionIdSchema,
-  provisioningDomainIdSchema,
-} from './managed-connection-endpoints.ts';
+import { assertCredentialPolicy } from './managed-connection-endpoints.ts';
 import {
   createManagedConflictError,
   createManagedCreationRequestConflictError,
@@ -27,6 +20,12 @@ import {
   toManagedCredential,
 } from './managed-connection-store.ts';
 import {
+  createManagedConnectionBodySchema,
+  planManagedAdditionalStatements,
+  revokeManagedCredentialBodySchema,
+  rotateManagedCredentialBodySchema,
+} from './managed-credential-requests.ts';
+import {
   createManagedToken,
   digestManagedToken,
   generateOpaqueIdentifier,
@@ -39,25 +38,6 @@ import { quoteIdentifier as q } from './tables.ts';
 import { runSCIMWrite } from './write-attempts.ts';
 
 const MANAGED_WRITE_ATTEMPTS = 5;
-
-const createManagedConnectionBodySchema = z.object({
-  creationRequestId: z.string().trim().min(16).max(255),
-  provisioningDomainId: provisioningDomainIdSchema,
-  actorId: actorIdSchema,
-  ...credentialPolicySchema,
-});
-const rotateManagedCredentialBodySchema = z.object({
-  connectionId: managedConnectionIdSchema,
-  provisioningDomainId: provisioningDomainIdSchema,
-  actorId: actorIdSchema,
-  ...credentialPolicySchema,
-});
-const revokeManagedCredentialBodySchema = z.object({
-  connectionId: managedConnectionIdSchema,
-  provisioningDomainId: provisioningDomainIdSchema,
-  credentialId: z.string().startsWith(SCIM_MANAGED_CREDENTIAL_ID_PREFIX).max(255),
-  actorId: actorIdSchema,
-});
 
 const conflictError = (message: string) => () => createManagedConflictError(message);
 
@@ -106,6 +86,13 @@ export function createManagedCredentialEndpoints(
               sequence: 2,
               type: 'credential.issued',
               credentialId,
+            });
+            await planManagedAdditionalStatements(plan, ctx.body.additionalStatements, {
+              operation: 'create',
+              connectionId,
+              credentialId,
+              provisioningDomainId: ctx.body.provisioningDomainId,
+              actorId: ctx.body.actorId,
             });
             await plan.commit();
             return plan.now;
@@ -189,6 +176,13 @@ export function createManagedCredentialEndpoints(
               actorId: ctx.body.actorId,
               credentialId,
             });
+            await planManagedAdditionalStatements(plan, ctx.body.additionalStatements, {
+              operation: 'rotate',
+              connectionId: connection.id,
+              credentialId,
+              provisioningDomainId: ctx.body.provisioningDomainId,
+              actorId: ctx.body.actorId,
+            });
             await plan.commit();
             return plan.now;
           },
@@ -255,6 +249,13 @@ export function createManagedCredentialEndpoints(
               type: 'credential.revoked',
               actorId: ctx.body.actorId,
               credentialId: credential.id,
+            });
+            await planManagedAdditionalStatements(plan, ctx.body.additionalStatements, {
+              operation: 'revoke',
+              connectionId: connection.id,
+              credentialId: credential.id,
+              provisioningDomainId: ctx.body.provisioningDomainId,
+              actorId: ctx.body.actorId,
             });
             await plan.commit();
           },

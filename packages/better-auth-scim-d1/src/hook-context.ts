@@ -47,7 +47,8 @@ export function createSCIMIdentityResolutionContext(
   };
 }
 
-function isStatement(value: unknown): value is D1PreparedStatement {
+/** Whether a value is a prepared D1 statement. */
+export function isStatement(value: unknown): value is D1PreparedStatement {
   return typeof value === 'object' && value !== null && 'bind' in value && 'run' in value;
 }
 

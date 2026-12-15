@@ -35,7 +35,11 @@ export type ScimD1Options = SCIMOptions;
 export const SCIM_D1_PLUGIN_ID = 'scim-d1';
 
 function createPlugin(options: SCIMOptions) {
-  const store: SCIMD1Store = { database: options.database, tables: resolveSCIMD1TableNames(options.tables) };
+  const store: SCIMD1Store = {
+    database: options.database,
+    tables: resolveSCIMD1TableNames(options.tables),
+    ...(options.betterAuthColumns ? { betterAuthColumns: options.betterAuthColumns } : {}),
+  };
   const managed = options.managedConnections
     ? resolveManagedConnectionOptions(options.managedConnections)
     : undefined;
@@ -100,11 +104,14 @@ export function scimD1(options: ScimD1Options): SCIMD1Plugin {
 export type {
   SCIMAuthenticationOptions,
   SCIMBearerCredentialOptions,
+  SCIMBetterAuthColumns,
   SCIMBearerTokenVerification,
   SCIMBearerTokenVerificationContext,
   SCIMBearerTokenVerificationInput,
   SCIMCompatibilityOptions,
   SCIMConnection,
+  SCIMConnectionAuthorization,
+  SCIMConnectionAuthorizationInput,
   SCIMConnectionOptions,
   SCIMCredentialHashKeyRing,
   SCIMCredentialHashOptions,
@@ -135,6 +142,8 @@ export type {
   SCIMRoleMappingInput,
   SCIMRoleProjection,
   SCIMUserProfile,
+  SCIMUserValidationInput,
+  SCIMUserValidationOperation,
 } from './hook-types.ts';
 export type {
   SCIMManagedConnection,
@@ -145,6 +154,8 @@ export type {
   SCIMManagedCredentialStatus,
 } from './managed-connection-store.ts';
 export { SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT } from './managed-connection-store.ts';
+export type { SCIMManagedAdditionalStatements, SCIMManagedChange } from './managed-credential-requests.ts';
+export { SCIMAdditionalStatementsError } from './request-plan.ts';
 export type {
   SCIMManagedCredentialKeyVersionCount,
   SCIMManagedCredentialKeyVersionSource,

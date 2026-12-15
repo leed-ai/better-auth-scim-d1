@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import type { SCIMBetterAuthColumns } from './configuration.ts';
 import { REQUEST_GUARD_CONSTRAINT_SUFFIX } from './migration.ts';
 import { quoteIdentifier, type SCIMD1TableNames } from './tables.ts';
 
@@ -11,6 +12,8 @@ export interface SCIMLogger {
 export interface SCIMD1Store {
   readonly database: D1Database;
   readonly tables: SCIMD1TableNames;
+  /** How Better Auth's columns are named in D1 (the `betterAuthColumns` option). */
+  readonly betterAuthColumns?: SCIMBetterAuthColumns;
 }
 
 /**
@@ -35,6 +38,25 @@ export class SCIMConstraintError extends Error {
     super(message, { cause });
     this.name = 'SCIMConstraintError';
     this.kind = kind;
+  }
+}
+
+/**
+ * Thrown by {@link RequestPlan.commit} when a statement the caller added (managed endpoints'
+ * `additionalStatements`) failed while the plugin's own writes would have succeeded. Nothing was
+ * written; the original database error is the `cause`. The request is not retried.
+ *
+ * The plugin decides this by replaying its own statements in a batch that always rolls back. If a
+ * concurrent change makes those fail in the replay too, the original batch error is surfaced as it
+ * would be without caller statements: a constraint error is retried and may end as a conflict (for a
+ * create, `SCIM_MANAGED_CREATION_REQUEST_ID_CONFLICT`). Either way the batch was rolled back.
+ */
+export class SCIMAdditionalStatementsError extends Error {
+  constructor(cause: unknown) {
+    super(`A statement in additionalStatements failed, so nothing was written: ${errorMessage(cause)}`, {
+      cause,
+    });
+    this.name = 'SCIMAdditionalStatementsError';
   }
 }
 
@@ -80,6 +102,8 @@ export class RequestPlan {
   readonly #afterCommit: (() => Promise<void> | void)[] = [];
   #guards = 0;
   #committed = false;
+  /** Where the caller's statements start, when there are any; they always come last. */
+  #callerFrom: number | undefined;
 
   constructor(store: SCIMD1Store, now: Date = new Date()) {
     this.store = store;
@@ -103,6 +127,17 @@ export class RequestPlan {
 
   /** Records statements that commit with the request, in order. */
   add(...statements: readonly D1PreparedStatement[]): void {
+    this.#statements.push(...statements);
+  }
+
+  /**
+   * Records statements the caller of a server-only endpoint supplied, after every statement of the
+   * plugin's own. A failure the plugin's own writes would not have had is reported as
+   * {@link SCIMAdditionalStatementsError} rather than as a conflict.
+   */
+  addCallerStatements(...statements: readonly D1PreparedStatement[]): void {
+    if (statements.length === 0) return;
+    this.#callerFrom ??= this.#statements.length;
     this.#statements.push(...statements);
   }
 
@@ -158,7 +193,29 @@ export class RequestPlan {
     try {
       return await this.store.database.batch(statements);
     } catch (error) {
-      throw classifyBatchError(error, this.store.tables);
+      const classified = classifyBatchError(error, this.store.tables);
+      if (classified instanceof SCIMStaleReadError || this.#callerFrom === undefined) throw classified;
+      if (await this.#ownWritesSucceed(this.#callerFrom)) throw new SCIMAdditionalStatementsError(error);
+      throw classified;
     }
+  }
+
+  /**
+   * Runs the plugin's own statements (those before `callerFrom`) as a batch that always rolls back,
+   * ended by a guard row that breaks a NOT NULL constraint no other statement can: reaching it means
+   * every statement before it succeeded. Writes nothing.
+   */
+  async #ownWritesSucceed(callerFrom: number): Promise<boolean> {
+    const table = quoteIdentifier(this.store.tables.requestGuard);
+    const marker = `${this.#requestId}:own-writes`;
+    try {
+      await this.store.database.batch([
+        ...this.#statements.slice(0, callerFrom),
+        this.prepare(`INSERT INTO ${table} (request_id, sequence, ok) VALUES (?, 0, NULL)`, marker),
+      ]);
+    } catch (error) {
+      return errorMessage(error).includes(`NOT NULL constraint failed: ${this.store.tables.requestGuard}.ok`);
+    }
+    return false;
   }
 }

@@ -41,15 +41,23 @@ export async function findSCIMDomainPage(
 /**
  * Records, in one plan, the reconciliation of a page of the domain's users: their subjects are
  * locked together, then each user's projection in the domain and, when `identity` is set, global
- * identity state are recomputed from a fresh graph.
+ * identity state are recomputed from a fresh graph. A decommission names the connection it retires,
+ * so users whose last active source was there count as deactivated by this request.
  */
 export async function planDomainPageReconciliation(
   runtime: SCIMRuntime,
   auth: AuthContext,
   plan: RequestPlan,
-  input: { provisioningDomainId: string; page: SCIMDomainPage; identity: boolean },
+  input: {
+    provisioningDomainId: string;
+    page: SCIMDomainPage;
+    identity: boolean;
+    /** The connection being decommissioned: its SCIM Users took part until this request. */
+    retiringConnectionId?: string;
+  },
 ): Promise<void> {
   const graph = await IdentityGraph.load(runtime.store, input.page.userIds);
+  if (input.retiringConnectionId) graph.retireConnection(input.retiringConnectionId);
   planSubjectLocks(plan, graph, input.page.userIds);
   for (const userId of input.page.userIds) {
     await planProjectionReconciliation(runtime.options, plan, graph, {

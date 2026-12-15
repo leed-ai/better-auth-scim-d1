@@ -16,6 +16,7 @@ import { assertSCIMUserKeysAvailable, planSCIMUserUpdate } from './scim-user-sto
 import { planSubjectLock } from './subject-plan.ts';
 import { quoteIdentifier as q } from './tables.ts';
 import { applySCIMUserState, type SCIMUserState } from './user-resource.ts';
+import { assertSCIMUserAccepted } from './user-validation.ts';
 
 /** Fails with `uniqueness` when another Better Auth user already has this email. */
 export async function assertBetterAuthEmailAvailable(
@@ -23,7 +24,7 @@ export async function assertBetterAuthEmailAvailable(
   email: string,
   excludeUserId?: string,
 ): Promise<void> {
-  const existing = await findBetterAuthUser(context.auth, context.store.database, { email });
+  const existing = await findBetterAuthUser(context.auth, context.store, { email });
   if (existing && existing.id !== excludeUserId) {
     throw createSCIMError('CONFLICT', {
       detail: 'A Better Auth User already uses this email',
@@ -38,7 +39,7 @@ export async function requireLinkedBetterAuthUser(
   userId: string,
   detail = 'The linked Better Auth User no longer exists',
 ): Promise<BetterAuthUserRecord> {
-  const user = await findBetterAuthUser(context.auth, context.store.database, { id: userId });
+  const user = await findBetterAuthUser(context.auth, context.store, { id: userId });
   if (!user) throw createSCIMError('CONFLICT', { detail });
   return user;
 }
@@ -57,14 +58,15 @@ export async function loadSourceGraph(
 /**
  * Plans the replacement of a retained SCIM User's writable state and the reconciliation of its
  * Better Auth user: the profile is written to the Better Auth user when this SCIM User manages it.
- * `expectInactive` makes the batch roll back when the source is no longer inactive, for reprovisioning.
+ * `identity.validateUser` accepts the new state first. A `reprovision` makes the batch roll back when
+ * the source is no longer inactive.
  */
 export async function planSCIMUserReplacement(
   context: SCIMRequestContext,
   graph: IdentityGraph,
   current: SCIMUser,
   state: SCIMUserState,
-  expectInactive = false,
+  operation: 'replace' | 'patch' | 'reprovision',
 ): Promise<{ plan: RequestPlan; updated: SCIMUser }> {
   const { connection, store, auth } = context;
   await assertSCIMUserKeysAvailable(
@@ -73,10 +75,11 @@ export async function planSCIMUserReplacement(
     { userNameKey: state.userName.toLowerCase(), externalId: state.externalId },
     current.id,
   );
+  await assertSCIMUserAccepted(context, { operation, state, current });
   const plan = new RequestPlan(store);
   planActiveConnectionFence(plan, connection);
   const subject = planSubjectLock(plan, graph, current.userId);
-  if (expectInactive) {
+  if (operation === 'reprovision') {
     plan.expect(`EXISTS (SELECT 1 FROM ${q(store.tables.user)} WHERE id = ? AND active = 0)`, current.id);
   }
   if (subject.profileSourceId === current.id) {

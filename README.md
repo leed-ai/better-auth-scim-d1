@@ -49,6 +49,18 @@ for (const { name, sql } of generateSCIMD1Migrations({
 
 and pass the same `tables` to the plugin.
 
+The plugin writes Better Auth's `user` and `session` tables with SQL, so it needs their real column names. It follows Better Auth's configuration: model names, `usePlural` and each field's `fieldName` mapping (`user: { fields: { emailVerified: 'email_verified' } }`). If your columns are named differently below Better Auth, for example snake_case columns that a query-builder plugin such as Kysely's `CamelCasePlugin` maps to Better Auth's camelCase fields, tell the plugin with `betterAuthColumns`:
+
+```ts
+scimD1({
+  database: env.DB,
+  betterAuthColumns: 'snake_case', // emailVerified -> email_verified, userId -> user_id, ...
+  // or any mapping: ({ model, field, column }) => string, called for every column, id included
+});
+```
+
+`'snake_case'` converts names the way Kysely's `CamelCasePlugin` does with its default options: an underscore before each upper-case letter that does not follow another one, none before digits (`userID` becomes `user_id`, `line1Name` becomes `line1_name`). If your dialect uses other options (`underscoreBetweenUppercaseLetters`, `underscoreBeforeDigits`, `upperCase`), pass a function that matches it. The default, `'as-configured'`, uses the configured names unchanged. The plugin's own tables are not affected.
+
 ### 2. Add the plugin
 
 ```ts
@@ -156,6 +168,29 @@ await auth.api.revokeSCIMManagedCredential({
 });
 ```
 
+Each of the three takes an optional `additionalStatements`, committed in the same batch as the change, after the plugin's own writes, so your own audit row commits or rolls back with it. Pass prepared statements, or a function that gets the ids the plugin generates (`operation`, `connectionId`, `credentialId`, `provisioningDomainId`, `actorId`, `now`) and returns them:
+
+```ts
+await auth.api.rotateSCIMManagedCredential({
+  body: {
+    connectionId: connection.connectionId,
+    provisioningDomainId: 'tenant-42',
+    actorId: adminUserId,
+    scopes,
+    expiresAt,
+    additionalStatements: ({ operation, connectionId, credentialId, actorId, now }, { database }) => [
+      database
+        .prepare(
+          'INSERT INTO audit_log (action, connection_id, credential_id, actor_id, at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .bind(operation, connectionId, credentialId, actorId, now.toISOString()),
+    ],
+  },
+});
+```
+
+A failing statement rolls the whole change back. When the plugin's own writes would have succeeded, the endpoint throws `SCIMAdditionalStatementsError` (exported, with the database error as its `cause`) and does not retry, so a constraint your statement breaks is never mistaken for a concurrent change. The function is called again if the change is decided again after a concurrent one. Revoking a credential that is already revoked writes nothing, so its statements are not committed either.
+
 `listSCIMManagedConnections`, `getSCIMManagedConnection`, `listSCIMManagedConnectionEvents` (the audit trail) and `decommissionSCIMManagedConnection` complete the set. `reconcileSCIMProjection` replays a provisioning domain's whole projection, and `processPendingSCIMProjection` processes its pending projection work (see [Large Group changes](#large-group-changes)); both are server-only too.
 
 ### Rotating the credential hash key
@@ -202,27 +237,91 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 - **PATCH:** paths, value filters (`emails[type eq "work"].value`, `members[value eq "..."]`), pathless operations, and Microsoft Entra's request forms: capitalized ops, string booleans, the flat Enterprise User keys and, with `compatibility.microsoftEntra.acceptLegacyGroupSchema`, the classic Group schema marker. Okta's PUT and PATCH flows are covered by its recorded test fixtures.
 - **Search:** `POST /Users/.search` and `POST /Groups/.search` take the same filter, pagination and attribute selection as `GET`.
 - **Not supported**, and advertised as such: bulk, sorting, ETags, password changes, `/Me` and root-level search (`/Bulk`, `/Me` and `/.search` answer 501). An unknown path answers a SCIM 404, and a method an endpoint does not serve a SCIM 405 with `Allow`.
-- **Deactivation and deletion:** `active: false` or `DELETE` never deletes the Better Auth user. When a user has no active SCIM source left, its sessions are deleted in the same batch, and `identity.reconcileUser` and `projection.reconcileUser` get the new state.
+- **Deactivation and deletion:** `active: false` or `DELETE` never deletes the Better Auth user. When a request leaves a user with no active SCIM source (a deactivation, the deletion of its last active SCIM User, or the decommissioning of the connection it came from), its sessions are deleted in the same batch, and `identity.reconcileUser` and `projection.reconcileUser` get the new state with `deactivated: true`. Sessions are deleted only on that transition: a later request for a user who is already inactive (a profile change, a sync, a Group change) leaves the sessions they have since signed in with alone. See [Sessions on deactivation](#sessions-on-deactivation) to scope or veto the deletion.
 
 ## Hooks
 
 | Hook                                                        | When                                                                                                                                                                                | Returns                                                                                                                                      |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorizeConnection(input, { database })`                  | On every authenticated SCIM request, after the token is verified and the connection resolved, before anything is read or written                                                    | Nothing or `{ action: 'allow' }`, or `{ action: 'reject', detail, status?, scimType? }` (403 unless `status` says otherwise)                 |
 | `identity.resolveUser(input, { database })`                 | Before a new SCIM User is created                                                                                                                                                   | `{ action: 'create' }`, `{ action: 'link', userId, profile: 'manage' \| 'preserve' }`, or `{ action: 'reject', detail, status?, scimType? }` |
+| `identity.validateUser(input, { database })`                | Before any write that changes a SCIM User: create, `PUT`, `PATCH`, reprovision                                                                                                      | Nothing to accept, or `{ action: 'reject', detail, status?, scimType? }` (400 unless `status` says otherwise)                                |
 | `identity.reconcileUser(state, { database, now })`          | After any change to the user's SCIM Users                                                                                                                                           | Statements for the batch                                                                                                                     |
 | `projection.roles.map(input, { database })` / `exists(...)` | For each Group membership of an active SCIM User                                                                                                                                    | Role names / whether a role exists                                                                                                           |
 | `projection.reconcileUser(state, { database, now })`        | After any change to the user's SCIM Users or Group memberships in a tenant; for users past `maxInlineProjectionUsers` in a large Group change, when their pending work is processed | Statements for the batch                                                                                                                     |
 
+A rejection's `status` is 400, 403 or 409; it defaults to 403 for `resolveUser` and `authorizeConnection` and to 400 for `validateUser`. An answer outside a hook's contract, such as an unknown `action`, a `link` without a `userId`, or a rejection with another status, answers a SCIM 500 and writes nothing.
+
 `database` is read-only: prepare statements, read with `first`/`all`/`raw`, and return the writes. Never run a write from a hook; it would commit outside the request's batch. Statements run after the plugin's own writes, in the order returned. A hook that throws, or a returned statement that fails, rolls the whole request back.
 
-`resolveUser` must never link on an unverified email match. A SCIM User re-created with the external id of a deleted one is relinked to the same Better Auth user without calling `resolveUser`.
+`authorizeConnection` decides whether a tenant may use SCIM right now, without the application verifying the bearer token itself. It gets the resolved `connection` (`id`, `provisioningDomainId`), the verified `principal` (credential type, id and scopes) and the `request` (`method`, `path`, `headers`):
+
+```ts
+scimD1({
+  // ...
+  async authorizeConnection({ connection }, { database }) {
+    const tenant = await database
+      .prepare('SELECT scim_enabled FROM tenant WHERE id = ?')
+      .bind(connection.provisioningDomainId)
+      .first<{ scim_enabled: number }>();
+    if (!tenant?.scim_enabled) return { action: 'reject', detail: 'SCIM is not available for this tenant' };
+  },
+});
+```
+
+Only nothing (`undefined` or `null`) or exactly `{ action: 'allow' }` lets the request through. Any other answer (`false`, `{ action: 'deny' }`, a rejection without a string `detail`, with a status other than 400, 403 or 409, or with an unknown `scimType`) is treated as a bug in the hook and answers a SCIM 500; it never lets the request through.
+
+A refused request writes nothing: it processes no pending projection work, and a managed token's bookkeeping (its `last_used_at`, and moving its digest to the current hash key) is only written once the request is authorized. The token itself stays valid, so allowing the tenant again restores provisioning. A refused tenant's tokens therefore keep their old hash key, and `countSCIMManagedCredentialKeyVersions` keeps counting it, until the tenant is allowed again or the token is rotated.
+
+`POST /Users/.search` and `POST /Groups/.search` are rewritten to `GET /scim/v2/Users` and `GET /scim/v2/Groups` with the search as query parameters before authentication, so the hook sees them as those `GET` requests. Discovery endpoints are not authenticated and do not call it.
+
+`validateUser` gets the `operation` (`create`, `replace`, `patch` or `reprovision`), the connection and provisioning domain, the SCIM User id and Better Auth user id when they exist, the User as the request would leave it (`resource`) and, except on create, as it was stored (`previous`). It runs before anything is written, so a rejection leaves every table, session and hook write as it was. It accepts only nothing (`undefined` or `null`) or a rejection: unlike `authorizeConnection`, `{ action: 'allow' }` is not an answer here and answers a SCIM 500, so do not share one helper that returns it between the two hooks. A `PATCH` that changes nothing does not call it. Use it for rules on the values themselves (a name with a link in it, an email outside the tenant's verified domains); Better Auth's `user.validateUserInfo` still runs on create only, because Better Auth has no update action for it.
+
+`resolveUser` must never link on an unverified email match. A SCIM User re-created with the external id of a deleted one is relinked to the same Better Auth user. `resolveUser` is still asked, with `relink: { userId, profile }` naming that user, so the same admission rules apply: a `reject` refuses the request and leaves the tombstone in place, and any other answer relinks (the target is fixed).
 
 Both reconcile states carry what an application needs to create its own rows without reading the Better Auth user, which a create has not committed yet:
 
 - `profile`: `scimUserId`, `connectionId`, `userName`, `email` (the primary email, lowercased), `name` (`givenName`, `familyName`, `formatted`), `displayName`, `externalId` and `active`, taken from the SCIM User as this request wrote it. A SCIM User the request deleted gives its last profile with `active: false`. When the request wrote none of the user's SCIM Users (a Group change, a replay), the profile is that of the SCIM User managing the Better Auth profile, else the first active one, else the first. In `projection.reconcileUser` only SCIM Users of that provisioning domain count. `profile` is absent when there is none.
 - `isNewUser`: whether this request created the Better Auth user.
 
+Both states also carry `deactivated`, true when this request moves the user from active to inactive (see [Sessions on deactivation](#sessions-on-deactivation)), and both reconcile contexts have `keepSessions()`.
+
 Every hook context also has `afterCommit(callback)`, for work that is not SQL, such as clearing a cache or sending a notification. Callbacks run in order, only after the request's batch commits; a request that rolls back runs none. A callback that throws is logged through Better Auth's logger, the rest still run, and the SCIM response is unchanged. `resolveUser` gets `afterCommit` too; its callbacks run after the batch that creates or links the User.
+
+### Sessions on deactivation
+
+By default the plugin deletes every session of a user a request deactivates, across all of the user's provisioning domains. Two controls change that:
+
+- **Own the revocation.** `identity: { revokeSessions: false }` turns the plugin's deletion off. Revoke what your model needs from a reconcile hook instead, for example only the sessions or tokens of the tenant that deactivated the person:
+
+  ```ts
+  identity: { revokeSessions: false },
+  projection: {
+    reconcileUser(state, { database }) {
+      if (!state.deactivated) return [];
+      // This tenant deactivated the person in this request: end only this tenant's sessions.
+      return [
+        database
+          .prepare('DELETE FROM session WHERE userId = ? AND activeTenantId = ?')
+          .bind(state.userId, state.provisioningDomainId),
+      ];
+    },
+  },
+  ```
+
+  `deactivated` is true only on the request that moves the user from active to inactive (globally in `identity.reconcileUser`, in that provisioning domain in `projection.reconcileUser`), so a hook can act on exactly that transition.
+
+- **Refuse a deactivation.** A reconcile hook that will not apply a deactivation (it keeps a tenant's last administrator, say) calls `keepSessions()` from its context. The plugin then deletes none of that user's sessions in this request; the SCIM User is still stored inactive and the identity provider gets its normal response.
+
+  ```ts
+  async reconcileUser(state, { database, keepSessions }) {
+    if (state.deactivated && (await isLastAdministrator(database, state))) {
+      keepSessions();
+      return [];
+    }
+    // ...
+  }
+  ```
 
 ### Creating your own rows from a hook
 
@@ -303,7 +402,7 @@ Pending work is processed one page (`maxInlineProjectionUsers` users) per batch,
 
 ## Differences from `@better-auth/scim`
 
-- Takes the `D1Database` binding (`database`) and writes with SQL, not through Better Auth's adapter. Better Auth users are inserted with Better Auth's id generator and configured field names; Better Auth's `databaseHooks` do not run for them (`user.validateUserInfo` does, with `method: 'scim'`).
+- Takes the `D1Database` binding (`database`) and writes with SQL, not through Better Auth's adapter. Better Auth users are inserted with Better Auth's id generator and configured field names; Better Auth's `databaseHooks` do not run for them (`user.validateUserInfo` does on create, with `method: 'scim'`; `identity.validateUser` covers every write).
 - Hooks return statements instead of writing through a transaction adapter, and `resolveUser` can `reject`.
 - The filter grammar is extended (upstream accepts `eq` joined by `and`).
 - Requests are idempotent at the batch level: a PATCH that changes nothing writes nothing.

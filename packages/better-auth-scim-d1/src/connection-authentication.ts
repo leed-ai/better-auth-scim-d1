@@ -17,9 +17,10 @@ import {
   verifyManagedSCIMBearerToken,
 } from './managed-credentials.ts';
 import type { SCIMConnectionBinding } from './connection-binding.ts';
+import { answerSCIMHookDecision } from './hook-context.ts';
 import { drainPendingProjection } from './pending-projection.ts';
 import type { SCIMD1Store } from './request-plan.ts';
-import { createSCIMError } from './scim-error.ts';
+import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
 
 export type SCIMConnectionMiddleware = ReturnType<typeof createSCIMConnectionMiddleware>;
 
@@ -159,6 +160,8 @@ export function createSCIMConnectionMiddleware(options: SCIMOptions, store: SCIM
     }
 
     let principal: SCIMPrincipal | undefined;
+    /** A managed token's bookkeeping writes, made only once the request is authorized. */
+    let recordUse: (() => Promise<void>) | undefined;
     for (const configuredConnection of options.connections ?? []) {
       for (const credential of configuredConnection.credentials) {
         const matches = constantTimeEqual(credential.token, bearerToken);
@@ -178,7 +181,9 @@ export function createSCIMConnectionMiddleware(options: SCIMOptions, store: SCIM
 
     const managedToken = isManagedSCIMBearerToken(bearerToken);
     if (!principal && managedToken && managedConnectionOptions) {
-      principal = await verifyManagedSCIMBearerToken(store, bearerToken, managedConnectionOptions);
+      const verified = await verifyManagedSCIMBearerToken(store, bearerToken, managedConnectionOptions);
+      principal = verified?.principal;
+      recordUse = verified?.recordUse;
     }
 
     if (!principal && !managedToken && options.authentication) {
@@ -215,6 +220,27 @@ export function createSCIMConnectionMiddleware(options: SCIMOptions, store: SCIM
       }
     }
 
+    if (options.authorizeConnection) {
+      const decision: unknown = await runSCIMApplicationCallback(
+        () =>
+          options.authorizeConnection?.(
+            {
+              connection: { ...connection },
+              principal: { ...principal, scopes: [...principal.scopes] },
+              request: { method: ctx.method, path: ctx.path, headers: new Headers(ctx.headers) },
+            },
+            { database: store.database },
+          ),
+        'SCIM connection authorization failed',
+      );
+      answerSCIMHookDecision(decision, {
+        defaultStatus: 403,
+        allowAction: true,
+        detail: 'SCIM connection authorization failed',
+      });
+    }
+
+    await recordUse?.();
     await drainPendingProjection({ options, store }, ctx.context.logger, connection.provisioningDomainId);
     return { scimConnection: connection, scimPrincipal: principal };
   });

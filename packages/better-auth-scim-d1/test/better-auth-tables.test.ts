@@ -60,11 +60,11 @@ describe('Better Auth tables', () => {
     });
     expect(user?.createdAt).toEqual(plan.now);
     expect(await database.prepare('SELECT tier FROM member').first('tier')).toBe('free');
-    expect(await findBetterAuthUser(context, database, { email: 'ADA@example.com' })).toEqual(created);
+    expect(await findBetterAuthUser(context, store, { email: 'ADA@example.com' })).toEqual(created);
   });
 
   it('updates the profile and clears emailVerified only when the email changes', async () => {
-    const { context, store, database } = await setUp();
+    const { context, store } = await setUp();
     const user = await context.internalAdapter.createUser(
       {
         email: 'grace@example.com',
@@ -80,7 +80,7 @@ describe('Better Auth tables', () => {
       name: 'Grace H',
       emailVerified: true,
     });
-    const current = await findBetterAuthUser(context, database, { id: user.id });
+    const current = await findBetterAuthUser(context, store, { id: user.id });
     if (!current) throw new Error('user missing');
     const move = new RequestPlan(store);
     planBetterAuthUserProfileUpdate(move, context, current, {
@@ -92,7 +92,7 @@ describe('Better Auth tables', () => {
       email: 'grace@new.example.com',
       emailVerified: false,
     });
-    const moved = await findBetterAuthUser(context, database, { id: user.id });
+    const moved = await findBetterAuthUser(context, store, { id: user.id });
     if (!moved) throw new Error('user missing');
     const unchanged = new RequestPlan(store);
     planBetterAuthUserProfileUpdate(unchanged, context, moved, {

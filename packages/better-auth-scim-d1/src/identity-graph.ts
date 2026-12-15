@@ -57,6 +57,10 @@ export class IdentityGraph {
   /** SCIM Users the request created, changed or deleted, as it left them, and whether it deleted them. */
   readonly #written = new Map<string, { readonly user: SCIMUser; readonly deleted: boolean }>();
   readonly #newUserIds = new Set<string>();
+  /** The SCIM Users as read, before the request changed anything. */
+  #before: readonly SCIMUser[] = [];
+  /** The retired connections as read, less any the request is retiring itself (see {@link retireConnection}). */
+  readonly #beforeInactiveConnectionIds = new Set<string>();
 
   private constructor(userIds: Iterable<string>) {
     this.#loadedUserIds = new Set(userIds);
@@ -127,7 +131,43 @@ export class IdentityGraph {
         sourceValue: row.source_value,
       });
     }
+    graph.#before = [...graph.scimUsers.values()];
+    for (const id of graph.inactiveConnectionIds) graph.#beforeInactiveConnectionIds.add(id);
     return graph;
+  }
+
+  /**
+   * Records that the request is retiring this connection (decommissioning it), so its SCIM Users
+   * count as taking part in the state before the request even though it already reads as retired.
+   */
+  retireConnection(connectionId: string): void {
+    this.#beforeInactiveConnectionIds.delete(connectionId);
+  }
+
+  /**
+   * Whether the Better Auth user was inactive before the request: it had SCIM Users (in the
+   * provisioning domain, when given), retired connections' included, and none of them was an active
+   * one on a connection still taking part. A user with no SCIM User yet was not inactive, and a user
+   * whose sources were all on connections retired before this request stays inactive.
+   */
+  wasInactive(userId: string, provisioningDomainId?: string): boolean {
+    const before = this.#before.filter(
+      (user) =>
+        user.userId === userId &&
+        (provisioningDomainId === undefined || user.provisioningDomainId === provisioningDomainId),
+    );
+    return (
+      before.length > 0 &&
+      !before.some((user) => user.active && !this.#beforeInactiveConnectionIds.has(user.connectionId))
+    );
+  }
+
+  /**
+   * Whether the request makes the user inactive (in the provisioning domain, when given): it is
+   * inactive now, existed before the request, and was not already inactive.
+   */
+  isDeactivated(userId: string, active: boolean, provisioningDomainId?: string): boolean {
+    return !active && !this.isNewUser(userId) && !this.wasInactive(userId, provisioningDomainId);
   }
 
   /** Whether the graph was read for this Better Auth user. */

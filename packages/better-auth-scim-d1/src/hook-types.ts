@@ -11,10 +11,16 @@ export interface SCIMIdentitySource {
   readonly active: boolean;
 }
 
-/** A SCIM error a hook answers instead of letting the request proceed. */
+/**
+ * A SCIM error a hook answers instead of letting the request proceed. A rejection with any other
+ * `status`, an unknown `scimType` or no string `detail` is a programming error and answers a SCIM 500.
+ */
 export interface SCIMHookRejection {
   action: 'reject';
-  /** The HTTP status. Defaults to `403`. */
+  /**
+   * The HTTP status: 400, 403 or 409. Defaults to `403` for `identity.resolveUser` and
+   * `authorizeConnection`, and to `400` for `identity.validateUser`.
+   */
   status?: 400 | 403 | 409;
   /** The SCIM error `detail`, returned to the identity provider. */
   detail: string;
@@ -37,6 +43,12 @@ export interface SCIMIdentityResolutionInput {
   connectionId: string;
   provisioningDomainId: string;
   resource: SCIMCanonicalUser;
+  /**
+   * Set when the User reuses the externalId of a SCIM User this connection deleted: the Better Auth
+   * user it will be relinked to, and whether it managed that user's profile. The relink target is
+   * fixed; return `reject` to refuse it, anything else relinks.
+   */
+  relink?: { readonly userId: string; readonly profile: 'manage' | 'preserve' };
 }
 
 /**
@@ -67,6 +79,12 @@ export interface SCIMReconcileContext extends SCIMReadContext {
   readonly now: Date;
   /** Runs `callback` after the batch these statements join commits. */
   readonly afterCommit: SCIMAfterCommit;
+  /**
+   * Keeps the user's sessions in this request: the plugin's own session deletion (see
+   * `identity.revokeSessions`) does not run for the user, for example because the hook refuses to
+   * apply a deactivation. The SCIM change itself still commits.
+   */
+  readonly keepSessions: () => void;
 }
 
 /**
@@ -110,8 +128,32 @@ export interface SCIMReconciledProfile {
 export interface SCIMIdentityState extends SCIMReconciledProfile {
   readonly userId: string;
   readonly active: boolean;
+  /**
+   * Whether this request moves the user from active to inactive: it is inactive now, and before the
+   * request it had an active SCIM User or none at all. False for a user this request created.
+   */
+  readonly deactivated: boolean;
   readonly profileSourceId?: string;
   readonly sources: readonly SCIMIdentitySource[];
+}
+
+/** The User write `identity.validateUser` is asked about. */
+export type SCIMUserValidationOperation = 'create' | 'replace' | 'patch' | 'reprovision';
+
+/** A User write, as `identity.validateUser` sees it before anything is written. */
+export interface SCIMUserValidationInput {
+  /** `create` (POST), `replace` (PUT), `patch` (PATCH), or `reprovision` (POST reusing an inactive User's externalId). */
+  readonly operation: SCIMUserValidationOperation;
+  readonly connectionId: string;
+  readonly provisioningDomainId: string;
+  /** The SCIM User id; absent on create. */
+  readonly scimUserId?: string;
+  /** The Better Auth user the SCIM User is linked to; absent on a create that makes a new one. */
+  readonly userId?: string;
+  /** The User as the request would leave it. */
+  readonly resource: SCIMCanonicalUser;
+  /** The stored User before the request; absent on create. */
+  readonly previous?: SCIMCanonicalUser;
 }
 
 /** Explicit identity linking and application lifecycle reconciliation. */
@@ -124,6 +166,23 @@ export interface SCIMIdentity {
     input: SCIMIdentityResolutionInput,
     context: SCIMIdentityResolutionContext,
   ): SCIMIdentityResolution | Promise<SCIMIdentityResolution>;
+  /**
+   * Accepts or refuses the values of every User write that changes a SCIM User: create, PUT, PATCH
+   * and reprovision. Runs before anything is written; a PATCH that changes nothing does not call it,
+   * and a request decided again after a concurrent change calls it again. Return nothing (`undefined`
+   * or `null`) to accept, or a rejection, answered as a SCIM error (status 400 unless the rejection
+   * gives another). Unlike `authorizeConnection`, `{ action: 'allow' }` is not an answer here.
+   */
+  validateUser?(
+    input: SCIMUserValidationInput,
+    context: SCIMReadContext,
+  ): void | null | SCIMHookRejection | Promise<void | null | SCIMHookRejection>;
+  /**
+   * Whether the plugin deletes every session of a user a request deactivates (`deactivated` in the
+   * state), in the request's batch. Defaults to `true`. Set `false` to own revocation, for example
+   * per provisioning domain, from `reconcileUser` or `projection.reconcileUser`.
+   */
+  revokeSessions?: boolean;
   /** Reconciles global enabled or disabled state; returns the statements that apply it. */
   reconcileUser?(
     input: SCIMIdentityState,
@@ -154,6 +213,8 @@ export interface SCIMProjectedUserState extends SCIMReconciledProfile {
   provisioningDomainId: string;
   userId: string;
   active: boolean;
+  /** Whether this request makes the user inactive in this provisioning domain (as for `SCIMIdentityState`). */
+  deactivated: boolean;
   sources: readonly SCIMIdentitySource[];
   grants: readonly SCIMProjectedRoleGrant[];
 }

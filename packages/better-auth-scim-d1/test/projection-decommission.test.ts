@@ -191,6 +191,7 @@ describe('SCIM connection decommissioning and projection', () => {
     expect(identities.at(-1)).toEqual({
       userId: linked.userId,
       active: false,
+      deactivated: true,
       isNewUser: false,
       sources: [],
     });

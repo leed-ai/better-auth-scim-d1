@@ -214,7 +214,7 @@ The SCIM base URL is Better Auth's base path plus `/scim/v2`, for example `https
 - **PATCH:** paths, value filters (`emails[type eq "work"].value`, `members[value eq "..."]`), pathless operations, and Microsoft Entra's request forms: capitalized ops, string booleans, the flat Enterprise User keys and, with `compatibility.microsoftEntra.acceptLegacyGroupSchema`, the classic Group schema marker. Okta's PUT and PATCH flows are covered by its recorded test fixtures.
 - **Search:** `POST /Users/.search` and `POST /Groups/.search` take the same filter, pagination and attribute selection as `GET`.
 - **Not supported**, and advertised as such: bulk, sorting, ETags, password changes, `/Me` and root-level search (`/Bulk`, `/Me` and `/.search` answer 501). An unknown path answers a SCIM 404, and a method an endpoint does not serve a SCIM 405 with `Allow`.
-- **Deactivation and deletion:** `active: false` or `DELETE` never deletes the Better Auth user. When a user has no active SCIM source left, its sessions are deleted in the same batch, and `identity.reconcileUser` and `projection.reconcileUser` get the new state.
+- **Deactivation and deletion:** `active: false` or `DELETE` never deletes the Better Auth user. When a request leaves a user with no active SCIM source (a deactivation, the deletion of its last active SCIM User, or the decommissioning of the connection it came from), its sessions are deleted in the same batch, and `identity.reconcileUser` and `projection.reconcileUser` get the new state with `deactivated: true`. Sessions are deleted only on that transition: a later request for a user who is already inactive (a profile change, a sync, a Group change) leaves the sessions they have since signed in with alone. See [Sessions on deactivation](#sessions-on-deactivation) to scope or veto the deletion.
 
 ## Hooks
 
@@ -237,7 +237,44 @@ Both reconcile states carry what an application needs to create its own rows wit
 - `profile`: `scimUserId`, `connectionId`, `userName`, `email` (the primary email, lowercased), `name` (`givenName`, `familyName`, `formatted`), `displayName`, `externalId` and `active`, taken from the SCIM User as this request wrote it. A SCIM User the request deleted gives its last profile with `active: false`. When the request wrote none of the user's SCIM Users (a Group change, a replay), the profile is that of the SCIM User managing the Better Auth profile, else the first active one, else the first. In `projection.reconcileUser` only SCIM Users of that provisioning domain count. `profile` is absent when there is none.
 - `isNewUser`: whether this request created the Better Auth user.
 
+Both states also carry `deactivated`, true when this request moves the user from active to inactive (see [Sessions on deactivation](#sessions-on-deactivation)), and both reconcile contexts have `keepSessions()`.
+
 Every hook context also has `afterCommit(callback)`, for work that is not SQL, such as clearing a cache or sending a notification. Callbacks run in order, only after the request's batch commits; a request that rolls back runs none. A callback that throws is logged through Better Auth's logger, the rest still run, and the SCIM response is unchanged. `resolveUser` gets `afterCommit` too; its callbacks run after the batch that creates or links the User.
+
+### Sessions on deactivation
+
+By default the plugin deletes every session of a user a request deactivates, across all of the user's provisioning domains. Two controls change that:
+
+- **Own the revocation.** `identity: { revokeSessions: false }` turns the plugin's deletion off. Revoke what your model needs from a reconcile hook instead, for example only the sessions or tokens of the tenant that deactivated the person:
+
+  ```ts
+  identity: { revokeSessions: false },
+  projection: {
+    reconcileUser(state, { database }) {
+      if (!state.deactivated) return [];
+      // This tenant deactivated the person in this request: end only this tenant's sessions.
+      return [
+        database
+          .prepare('DELETE FROM session WHERE userId = ? AND activeTenantId = ?')
+          .bind(state.userId, state.provisioningDomainId),
+      ];
+    },
+  },
+  ```
+
+  `deactivated` is true only on the request that moves the user from active to inactive (globally in `identity.reconcileUser`, in that provisioning domain in `projection.reconcileUser`), so a hook can act on exactly that transition.
+
+- **Refuse a deactivation.** A reconcile hook that will not apply a deactivation (it keeps a tenant's last administrator, say) calls `keepSessions()` from its context. The plugin then deletes none of that user's sessions in this request; the SCIM User is still stored inactive and the identity provider gets its normal response.
+
+  ```ts
+  async reconcileUser(state, { database, keepSessions }) {
+    if (state.deactivated && (await isLastAdministrator(database, state))) {
+      keepSessions();
+      return [];
+    }
+    // ...
+  }
+  ```
 
 ### Creating your own rows from a hook
 

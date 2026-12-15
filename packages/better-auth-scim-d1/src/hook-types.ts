@@ -67,6 +67,12 @@ export interface SCIMReconcileContext extends SCIMReadContext {
   readonly now: Date;
   /** Runs `callback` after the batch these statements join commits. */
   readonly afterCommit: SCIMAfterCommit;
+  /**
+   * Keeps the user's sessions in this request: the plugin's own session deletion (see
+   * `identity.revokeSessions`) does not run for the user, for example because the hook refuses to
+   * apply a deactivation. The SCIM change itself still commits.
+   */
+  readonly keepSessions: () => void;
 }
 
 /**
@@ -110,6 +116,11 @@ export interface SCIMReconciledProfile {
 export interface SCIMIdentityState extends SCIMReconciledProfile {
   readonly userId: string;
   readonly active: boolean;
+  /**
+   * Whether this request moves the user from active to inactive: it is inactive now, and before the
+   * request it had an active SCIM User or none at all. False for a user this request created.
+   */
+  readonly deactivated: boolean;
   readonly profileSourceId?: string;
   readonly sources: readonly SCIMIdentitySource[];
 }
@@ -153,6 +164,12 @@ export interface SCIMIdentity {
     input: SCIMUserValidationInput,
     context: SCIMReadContext,
   ): void | SCIMHookRejection | Promise<void | SCIMHookRejection>;
+  /**
+   * Whether the plugin deletes every session of a user a request deactivates (`deactivated` in the
+   * state), in the request's batch. Defaults to `true`. Set `false` to own revocation, for example
+   * per provisioning domain, from `reconcileUser` or `projection.reconcileUser`.
+   */
+  revokeSessions?: boolean;
   /** Reconciles global enabled or disabled state; returns the statements that apply it. */
   reconcileUser?(
     input: SCIMIdentityState,
@@ -183,6 +200,8 @@ export interface SCIMProjectedUserState extends SCIMReconciledProfile {
   provisioningDomainId: string;
   userId: string;
   active: boolean;
+  /** Whether this request makes the user inactive in this provisioning domain (as for `SCIMIdentityState`). */
+  deactivated: boolean;
   sources: readonly SCIMIdentitySource[];
   grants: readonly SCIMProjectedRoleGrant[];
 }

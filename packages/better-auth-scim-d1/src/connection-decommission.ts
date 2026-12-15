@@ -163,6 +163,7 @@ async function reconcileNextPage(
           provisioningDomainId: binding.provisioningDomainId,
           page,
           identity: true,
+          retiringConnectionId: connectionId,
         });
       }
       planBindingRevision(plan, binding, {

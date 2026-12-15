@@ -174,10 +174,12 @@ export async function planProjectionReconciliation(
   const grants: SCIMProjectedRoleGrant[] = desired
     .toSorted((left, right) => left.grantKey.localeCompare(right.grantKey))
     .map((grant) => ({ source: grant.source, role: grant.role }));
+  const active = activeSources.length > 0;
   const state = {
     provisioningDomainId: input.provisioningDomainId,
     userId: input.userId,
-    active: activeSources.length > 0,
+    active,
+    deactivated: graph.isDeactivated(input.userId, active, input.provisioningDomainId),
     ...selectReconciledProfile(graph, input.userId, sources, input.provisioningDomainId),
     sources: sources.map((source) => ({
       id: source.id,
@@ -189,7 +191,7 @@ export async function planProjectionReconciliation(
   };
   await planHookStatements(
     plan,
-    () => projection.reconcileUser(state, createSCIMReconcileContext(plan)),
+    () => projection.reconcileUser(state, createSCIMReconcileContext(plan, input.userId)),
     'SCIM projection reconciliation failed',
   );
 }

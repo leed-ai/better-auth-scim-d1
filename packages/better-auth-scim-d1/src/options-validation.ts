@@ -40,6 +40,10 @@ export function validateSCIMOptions(options: SCIMOptions): void {
   if (options.scheduleProjection !== undefined && typeof options.scheduleProjection !== 'function') {
     throw new BetterAuthError('SCIM scheduleProjection must be a function.');
   }
+  const revokeSessions: unknown = options.identity?.revokeSessions;
+  if (revokeSessions !== undefined && typeof revokeSessions !== 'boolean') {
+    throw new BetterAuthError('SCIM identity.revokeSessions must be a boolean.');
+  }
   const connections = options.connections ?? [];
   const authenticationProvided = options.authentication !== undefined;
   const managedConnectionsProvided = options.managedConnections !== undefined;

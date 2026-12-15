@@ -7,6 +7,7 @@ import type {
 } from './hook-types.ts';
 import type { RequestPlan, SCIMD1Store } from './request-plan.ts';
 import { createSCIMError, runSCIMApplicationCallback } from './scim-error.ts';
+import { keepSCIMSessions } from './session-revocation.ts';
 
 /** The read-only context hooks receive: statements can be prepared and read, never batched or executed here. */
 export function createSCIMReadContext(store: SCIMD1Store): SCIMReadContext {
@@ -14,13 +15,16 @@ export function createSCIMReadContext(store: SCIMD1Store): SCIMReadContext {
   return { database: { prepare: (query: string) => database.prepare(query) } };
 }
 
-/** The context reconcile hooks receive. */
-export function createSCIMReconcileContext(plan: RequestPlan): SCIMReconcileContext {
+/** The context reconcile hooks receive for one Better Auth user. */
+export function createSCIMReconcileContext(plan: RequestPlan, userId: string): SCIMReconcileContext {
   return {
     ...createSCIMReadContext(plan.store),
     now: plan.now,
     afterCommit: (callback) => {
       plan.afterCommit(callback);
+    },
+    keepSessions: () => {
+      keepSCIMSessions(plan, userId);
     },
   };
 }

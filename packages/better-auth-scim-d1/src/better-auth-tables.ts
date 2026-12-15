@@ -28,7 +28,22 @@ export interface BetterAuthSQLContext {
 
 type BetterAuthModel = 'user' | 'session';
 
-const snakeCase = (name: string) => name.replace(/(?<=[a-z0-9])([A-Z])/g, '_$1').toLowerCase();
+const isUpperCaseLetter = (char: string) => char === char.toUpperCase() && char !== char.toLowerCase();
+
+/**
+ * A camelCase name in snake_case, the way Kysely's `CamelCasePlugin` writes it with its default
+ * options: an underscore before each upper-case letter that does not follow another one, no
+ * underscore before digits (`emailVerified` -> `email_verified`, `userID` -> `user_id`).
+ */
+export function snakeCase(name: string): string {
+  let out = name.slice(0, 1).toLowerCase();
+  for (let index = 1; index < name.length; index += 1) {
+    const char = name.charAt(index);
+    const startsWord = isUpperCaseLetter(char) && !isUpperCaseLetter(name.charAt(index - 1));
+    out += startsWord ? `_${char.toLowerCase()}` : char.toLowerCase();
+  }
+  return out;
+}
 
 /** The column a Better Auth field is stored in, after the plugin's `betterAuthColumns` option. */
 function renameColumn(

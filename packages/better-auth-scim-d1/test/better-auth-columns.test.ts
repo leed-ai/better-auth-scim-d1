@@ -2,7 +2,7 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 
-import { betterAuthSessionTable, betterAuthUserTable } from '../src/better-auth-tables.ts';
+import { betterAuthSessionTable, betterAuthUserTable, snakeCase } from '../src/better-auth-tables.ts';
 import type { SCIMBetterAuthColumns } from '../src/configuration.ts';
 import { scimD1 } from '../src/scim-d1.ts';
 import { BASE_URL, SECRET } from './support/auth.ts';
@@ -134,6 +134,23 @@ describe('betterAuthColumns', () => {
     expect(seen).toEqual(['user.id', 'user.emailVerified', 'session.userId']);
     expect(betterAuthUserTable(context, 'snake_case').column('emailVerified')).toBe('email_verified');
     expect(betterAuthUserTable(context).column('emailVerified')).toBe('emailVerified');
+  });
+
+  it("writes snake_case the way Kysely's CamelCasePlugin does by default", () => {
+    expect(
+      ['emailVerified', 'userID', 'fooBAR', 'fooBarBAZqux', 'line1Name', 'a_B', 'id', 'ÄbcÖde'].map(
+        snakeCase,
+      ),
+    ).toEqual([
+      'email_verified',
+      'user_id',
+      'foo_bar',
+      'foo_bar_bazqux',
+      'line1_name',
+      'a__b',
+      'id',
+      'äbc_öde',
+    ]);
   });
 
   it('rejects an unknown naming', () => {
